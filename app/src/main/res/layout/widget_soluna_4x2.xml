@@ -193,12 +193,12 @@
 
                 <ImageView
                     android:id="@+id/btn_refresh"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                     android:layout_gravity="top"
                     android:layout_marginStart="3dp"
-                    android:padding="2dp"
-                    android:src="@drawable/ic_refresh_widget"
+                    android:padding="5dp"
+                        android:src="@drawable/ic_refresh_widget"
                     android:contentDescription="Làm mới" />
             </LinearLayout>
 
