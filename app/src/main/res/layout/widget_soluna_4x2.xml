@@ -3,7 +3,7 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="4dp">
+    android:padding="1dp">
 
     <ImageView
         android:id="@+id/iv_glass_bg"
@@ -18,33 +18,73 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="12dp">
+        android:paddingStart="15dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="15dp"
+        android:paddingBottom="10dp">
 
-        <!-- Left Column -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextClock
-                android:id="@+id/tv_clock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:format12Hour="hh:mm"
-                android:format24Hour="HH:mm"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.03"
-                android:shadowColor="#99000000"
-                android:shadowDx="0"
-                android:shadowDy="2"
-                android:shadowRadius="5"
-                android:textColor="#FFFFFFFF"
-                android:textSize="50sp" />
+                <FrameLayout
+                    android:id="@+id/zone_clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content">
+
+                    <TextClock
+                        android:id="@+id/tv_clock_light"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-light"
+                        android:format12Hour="hh:mm"
+                        android:format24Hour="HH:mm"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.03"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2"
+                        android:shadowRadius="6"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="46sp"
+                        android:visibility="gone" />
+
+                    <TextClock
+                        android:id="@+id/tv_clock_medium"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:format12Hour="hh:mm"
+                        android:format24Hour="HH:mm"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.03"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2"
+                        android:shadowRadius="6"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="46sp"
+                        android:visibility="visible" />
+
+                    <TextClock
+                        android:id="@+id/tv_clock_bold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-black"
+                        android:format12Hour="hh:mm"
+                        android:format24Hour="HH:mm"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.03"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2"
+                        android:shadowRadius="6"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="46sp"
+                        android:visibility="gone" />
+                </FrameLayout>
 
             <LinearLayout
                 android:id="@+id/zone_lunar"
@@ -59,27 +99,29 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="Th 3, 24/11"
                     android:textColor="#F2FFFFFF"
-                    android:textSize="12.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tv_lunar_badge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_lunar_pill"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingStart="7dp"
+                    android:paddingStart="6dp"
                     android:paddingTop="2dp"
-                    android:paddingEnd="7dp"
+                    android:paddingEnd="6dp"
                     android:paddingBottom="2dp"
                     android:text="16/10 ÂL"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="10.5sp"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -93,8 +135,8 @@
 
                 <ImageView
                     android:id="@+id/iv_pin_icon"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
                     android:src="@drawable/ic_pin_mono"
                     android:contentDescription="Vị trí" />
 
@@ -104,15 +146,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="3dp"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="Dương Nội · ↓5° hôm qua"
                     android:textColor="#E6F0F8FF"
-                    android:textSize="11.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Right Column -->
         <LinearLayout
             android:id="@+id/zone_weather"
             android:layout_width="wrap_content"
@@ -129,8 +171,8 @@
 
                 <ImageView
                     android:id="@+id/iv_weather_icon"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:src="@drawable/ic_weather_cloudy"
                     android:contentDescription="Thời tiết" />
 
@@ -138,25 +180,24 @@
                     android:id="@+id/tv_temp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="3dp"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:shadowColor="#99000000"
                     android:shadowDx="0"
                     android:shadowDy="2"
-                    android:shadowRadius="4"
-                    android:text="20°"
+                    android:shadowRadius="5"
+                    android:text="19°"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="40sp" />
+                    android:textSize="38sp" />
 
                 <ImageView
                     android:id="@+id/btn_refresh"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="top"
-                    android:layout_marginStart="5dp"
-                    android:background="@drawable/bg_refresh_circle"
-                    android:padding="4dp"
+                    android:layout_marginStart="3dp"
+                    android:padding="2dp"
                     android:src="@drawable/ic_refresh_widget"
                     android:contentDescription="Làm mới" />
             </LinearLayout>
@@ -166,8 +207,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Nhiều mây · 17°/23°"
+                android:text="Nhiều mây · 18°/23°"
                 android:textColor="#F2FFFFFF"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
@@ -184,13 +226,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_aqi_pill"
-                    android:paddingStart="8dp"
+                    android:includeFontPadding="false"
+                    android:paddingStart="7dp"
                     android:paddingTop="3dp"
-                    android:paddingEnd="8dp"
+                    android:paddingEnd="7dp"
                     android:paddingBottom="3dp"
-                    android:text="● AQI 103"
-                    android:textColor="#FFFDBA74"
-                    android:textSize="10.5sp"
+                    android:text="● AQI 96"
+                    android:textColor="#FFFDE047"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -199,13 +242,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:background="@drawable/bg_meta_pill"
-                    android:paddingStart="7dp"
+                    android:includeFontPadding="false"
+                    android:paddingStart="6dp"
                     android:paddingTop="3dp"
-                    android:paddingEnd="7dp"
+                    android:paddingEnd="6dp"
                     android:paddingBottom="3dp"
-                    android:text="68%"
+                    android:text="64%"
                     android:textColor="#F2FFFFFF"
-                    android:textSize="10.5sp"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
