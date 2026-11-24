@@ -114,7 +114,7 @@ fun LunarCalendarScreen(
         // Selected Day Lunar Detail Card
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -196,7 +196,7 @@ fun LunarCalendarScreen(
         // Monthly Calendar Grid with Custom Event Dots + Explicit "Hôm nay" Pill
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -321,7 +321,7 @@ fun LunarCalendarScreen(
         // Custom Lunar Event Reminders
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

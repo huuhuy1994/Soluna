@@ -12,8 +12,8 @@ android {
         applicationId = "com.soluna.weather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5.1"
+        versionCode = 10
+        versionName = "1.5.4"
 
         vectorDrawables {
             useSupportLibrary = true

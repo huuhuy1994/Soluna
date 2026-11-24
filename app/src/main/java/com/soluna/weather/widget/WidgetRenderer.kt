@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -58,6 +59,26 @@ object WidgetRenderer {
         }
     }
 
+    private fun setViewSizeDp(rv: RemoteViews, viewId: Int, widthDp: Float, heightDp: Float, density: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setViewLayoutWidth(viewId, widthDp, TypedValue.COMPLEX_UNIT_DIP)
+            rv.setViewLayoutHeight(viewId, heightDp, TypedValue.COMPLEX_UNIT_DIP)
+        } else {
+            val wPx = (widthDp * density).roundToInt().coerceAtLeast(1)
+            val hPx = (heightDp * density).roundToInt().coerceAtLeast(1)
+            rv.setInt(viewId, "setMinimumWidth", wPx)
+            rv.setInt(viewId, "setMinimumHeight", hPx)
+        }
+    }
+
+    private fun setTopMarginDp(rv: RemoteViews, viewId: Int, topDp: Int, density: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_TOP, topDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+        } else {
+            rv.setInt(viewId, "setPadding", 0, (topDp * density).roundToInt(), 0, 0)
+        }
+    }
+
     enum class WidgetSize { SIZE_5X3, SIZE_4X3, SIZE_4X2, SIZE_2X2, SIZE_2X1 }
 
     fun buildRemoteViews(
@@ -82,14 +103,23 @@ object WidgetRenderer {
         val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
 
         val style = settings.safeWidgetStyle()
-        val scale = style.safeFontScale()
+        val isMultiTier = size == WidgetSize.SIZE_5X3 || size == WidgetSize.SIZE_4X3
+        val hasCommute = isMultiTier && settings.isCommuteEnabled() && style.showCommuteBanner && snapshot != null
+        val hasForecast = isMultiTier && style.isForecastDockShown()
+        val balanced = style.computeBalancedMetrics(isMultiTier, hasCommute, hasForecast)
+
+        val cScale = balanced.clockScale
+        val wScale = balanced.weatherScale
+        val mScale = balanced.metaScale
+        val fScale = balanced.forecastScale
+        val density = context.resources.displayMetrics.density
+
         val code = snapshot?.weatherCode ?: 1
         val isDay = snapshot?.isDay ?: true
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
         val isLightSurface = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
         val isPureFloating = effectiveMode == GlassSurfaceMode.PURE_FLOATING
 
-        // Theme-adaptive ink colors
         val primaryInk = if (isLightSurface) Color.parseColor("#111827") else Color.WHITE
         val secondaryInk = if (isLightSurface) Color.parseColor("#374151") else Color.parseColor("#E6F2FAFF")
         val mutedInk = if (isLightSurface) Color.parseColor("#6B7280") else Color.parseColor("#B3FFFFFF")
@@ -108,8 +138,8 @@ object WidgetRenderer {
         )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
-        // Configure 3-Font Clock Stack + Reliable Concrete Clock App Launch Intent (all 4 clock widgets!)
         if (size != WidgetSize.SIZE_2X1) {
+            rv.setViewVisibility(R.id.zone_clock, View.VISIBLE)
             val fontStyle = style.clockFontStyle ?: ClockFontStyle.MEDIUM
             val use24 = style.use24HourClock != false
             val baseClockSp = when (size) {
@@ -131,11 +161,10 @@ object WidgetRenderer {
                     rv.setCharSequence(viewId, "setFormat24Hour", fmt)
                     rv.setCharSequence(viewId, "setFormat12Hour", fmt)
                     rv.setTextColor(viewId, primaryInk)
-                    rv.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, baseClockSp * scale)
+                    rv.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, baseClockSp * cScale)
                 }
             }
 
-            // Concrete Clock App PendingIntent (fixes ColorOS ignoring implicit ACTION_SHOW_ALARMS)
             val clockLaunchIntent = ClockAppHelper.buildClockLaunchIntent(context, settings.safeClockPackage())
             val clockPi = PendingIntent.getActivity(
                 context, 201, clockLaunchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -181,17 +210,24 @@ object WidgetRenderer {
 
         when (size) {
             WidgetSize.SIZE_4X2, WidgetSize.SIZE_4X3, WidgetSize.SIZE_5X3 -> {
-                val baseTempSp = when (size) {
-                    WidgetSize.SIZE_5X3 -> 42f
-                    else -> 38f
-                }
-                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, baseTempSp * scale)
+                val baseTempSp = if (size == WidgetSize.SIZE_5X3) 42f else 38f
+                val baseHeroIconDp = if (size == WidgetSize.SIZE_5X3) 42f else 38f
+                val basePinDp = if (size == WidgetSize.SIZE_5X3) 12f else 11f
+                val baseRefreshDp = if (size == WidgetSize.SIZE_5X3) 30f else 28f
 
+                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, baseTempSp * wScale)
+                setViewSizeDp(rv, R.id.iv_weather_icon, baseHeroIconDp * wScale, baseHeroIconDp * wScale, density)
+                setViewSizeDp(rv, R.id.btn_refresh, baseRefreshDp * wScale, baseRefreshDp * wScale, density)
+                setViewSizeDp(rv, R.id.iv_pin_icon, basePinDp * mScale, basePinDp * mScale, density)
+
+                rv.setViewVisibility(R.id.tv_gregorian_date, View.VISIBLE)
                 rv.setTextViewText(R.id.tv_gregorian_date, gregDate)
                 rv.setTextColor(R.id.tv_gregorian_date, primaryInk)
+                rv.setTextViewTextSize(R.id.tv_gregorian_date, TypedValue.COMPLEX_UNIT_SP, 12.5f * cScale)
 
                 rv.setTextViewText(R.id.tv_lunar_badge, lunarStyled)
                 rv.setViewVisibility(R.id.tv_lunar_badge, if (style.showLunarDate) View.VISIBLE else View.GONE)
+                rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
                 rv.setInt(
                     R.id.tv_lunar_badge, "setBackgroundResource",
                     when {
@@ -214,15 +250,18 @@ object WidgetRenderer {
                 }
                 rv.setTextViewText(R.id.tv_location, locLine)
                 rv.setTextColor(R.id.tv_location, secondaryInk)
+                rv.setTextViewTextSize(R.id.tv_location, TypedValue.COMPLEX_UNIT_SP, 11.5f * mScale)
 
                 val condHiLo = if (snapshot != null) {
                     "$desc · ${snapshot.tempMinToday.roundToInt()}°/${snapshot.tempMaxToday.roundToInt()}°"
                 } else desc
                 rv.setTextViewText(R.id.tv_condition_hilo, condHiLo)
                 rv.setTextColor(R.id.tv_condition_hilo, primaryInk)
+                rv.setTextViewTextSize(R.id.tv_condition_hilo, TypedValue.COMPLEX_UNIT_SP, 12f * wScale)
 
                 rv.setTextViewText(R.id.tv_aqi_badge, "● AQI $aqiVal")
                 rv.setTextColor(R.id.tv_aqi_badge, aqiColorInt)
+                rv.setTextViewTextSize(R.id.tv_aqi_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
                 rv.setInt(
                     R.id.tv_aqi_badge, "setBackgroundResource",
                     when {
@@ -243,6 +282,7 @@ object WidgetRenderer {
                 } else "Ẩm --%"
                 rv.setTextViewText(R.id.tv_secondary_pill, secondaryPillText)
                 rv.setTextColor(R.id.tv_secondary_pill, primaryInk)
+                rv.setTextViewTextSize(R.id.tv_secondary_pill, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
                 rv.setInt(
                     R.id.tv_secondary_pill, "setBackgroundResource",
                     when {
@@ -252,10 +292,8 @@ object WidgetRenderer {
                     }
                 )
 
-                // Borderless minimal refresh icon (no circle)
                 rv.setImageViewResource(R.id.btn_refresh, if (isLightSurface) R.drawable.ic_refresh_widget_dark else R.drawable.ic_refresh_widget)
 
-                // Tap Zones
                 rv.setOnClickPendingIntent(R.id.zone_lunar, createOpenAppPendingIntent(context, 1, 102))
 
                 val cycleIntent = Intent(context, providerClass).apply { action = ACTION_CYCLE_LOCATION }
@@ -269,12 +307,13 @@ object WidgetRenderer {
                     PendingIntent.getBroadcast(context, 104, refreshIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 )
 
-                // TIER 2 & TIER 3 for 4x3 and 5x3
-                if (size == WidgetSize.SIZE_4X3 || size == WidgetSize.SIZE_5X3) {
-                    val showCommute = settings.isCommuteEnabled() && style.showCommuteBanner && snapshot != null
-                    rv.setViewVisibility(R.id.zone_commute_row, if (showCommute) View.VISIBLE else View.GONE)
+                if (isMultiTier) {
+                    setTopMarginDp(rv, R.id.zone_commute_row, balanced.tierGapDp, density)
+                    setTopMarginDp(rv, R.id.zone_forecast_dock, balanced.tierGapDp, density)
 
-                    if (showCommute && snapshot != null) {
+                    rv.setViewVisibility(R.id.zone_commute_row, if (hasCommute) View.VISIBLE else View.GONE)
+
+                    if (hasCommute && snapshot != null) {
                         val commutes = WeatherAnalyzer.buildCommuteAdvices(snapshot, settings)
                         val pillBg = when {
                             isPureFloating -> R.drawable.bg_transparent_pill
@@ -285,13 +324,15 @@ object WidgetRenderer {
                         rv.setInt(R.id.tv_commute_evening, "setBackgroundResource", pillBg)
                         rv.setTextColor(R.id.tv_commute_morning, primaryInk)
                         rv.setTextColor(R.id.tv_commute_evening, primaryInk)
+                        rv.setTextViewTextSize(R.id.tv_commute_morning, TypedValue.COMPLEX_UNIT_SP, 11f * mScale)
+                        rv.setTextViewTextSize(R.id.tv_commute_evening, TypedValue.COMPLEX_UNIT_SP, 11f * mScale)
 
                         commutes.getOrNull(0)?.let { rv.setTextViewText(R.id.tv_commute_morning, formatCommuteSpannable(it)) }
                         commutes.getOrNull(1)?.let { rv.setTextViewText(R.id.tv_commute_evening, formatCommuteSpannable(it)) }
                         rv.setOnClickPendingIntent(R.id.zone_commute_row, openWeatherPi)
                     }
 
-                    // Unified Borderless Glass Dock (Hourly ⇄ Daily 1-Tap Segmented Switch)
+                    rv.setViewVisibility(R.id.zone_forecast_dock, if (hasForecast) View.VISIBLE else View.GONE)
                     val forecastMode = style.forecastMode ?: WidgetForecastMode.HOURLY
                     val slotCount = if (size == WidgetSize.SIZE_5X3) 5 else 4
                     rv.setInt(
@@ -322,6 +363,7 @@ object WidgetRenderer {
                                 else -> R.drawable.bg_forecast_toggle_pill
                             }
                         )
+                        rv.setTextViewTextSize(R.id.btn_toggle_forecast, TypedValue.COMPLEX_UNIT_SP, 10.5f * fScale)
                         rv.setTextViewText(
                             R.id.btn_toggle_forecast,
                             formatSegmentedToggle(forecastMode == WidgetForecastMode.HOURLY, primaryInk, mutedInk)
@@ -343,6 +385,7 @@ object WidgetRenderer {
                         Triple(R.id.tv_h5_time, R.id.iv_h5_icon, Pair(R.id.tv_h5_temp, R.id.tv_h5_rain))
                     )
 
+                    val slotIconDp = 22f * fScale
                     if (snapshot != null) {
                         if (forecastMode == WidgetForecastMode.HOURLY) {
                             val hours = WeatherAnalyzer.nextHourlyItems(snapshot, slotCount)
@@ -353,7 +396,10 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, if (idx == 0) "Hiện tại" else shortHour)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay))
-                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp, density)
+                                    rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
+                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 15.0f * fScale)
+                                    rv.setTextViewTextSize(pair.second, TypedValue.COMPLEX_UNIT_SP, 11.0f * fScale)
                                     rv.setTextViewText(pair.first, "${item.temperature.roundToInt()}°")
                                     rv.setTextColor(pair.first, primaryInk)
                                     rv.setTextViewText(pair.second, "${item.rainProbability}%")
@@ -369,7 +415,10 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, shortDay)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true))
-                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp, density)
+                                    rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
+                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 14.2f * fScale)
+                                    rv.setTextViewTextSize(pair.second, TypedValue.COMPLEX_UNIT_SP, 11.0f * fScale)
                                     rv.setTextViewText(
                                         pair.first,
                                         formatDailyHiLoSpannable(d.tempMax.roundToInt(), d.tempMin.roundToInt(), primaryInk, mutedInk)
@@ -384,19 +433,25 @@ object WidgetRenderer {
             }
 
             WidgetSize.SIZE_2X2 -> {
-                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 32f * scale)
+                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 32f * wScale)
+                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale, density)
                 rv.setTextViewText(R.id.tv_location, locName)
                 rv.setTextColor(R.id.tv_location, primaryInk)
+                rv.setTextViewTextSize(R.id.tv_location, TypedValue.COMPLEX_UNIT_SP, 12f * mScale)
                 rv.setTextViewText(R.id.tv_lunar_badge, "${lunar.shortLabel()} · AQI $aqiVal")
                 rv.setTextColor(R.id.tv_lunar_badge, secondaryInk)
+                rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
             }
 
             WidgetSize.SIZE_2X1 -> {
-                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 23f * scale)
+                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 23f * wScale)
+                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale, density)
                 rv.setTextViewText(R.id.tv_lunar_badge, lunarStyled)
                 rv.setTextColor(R.id.tv_lunar_badge, primaryInk)
+                rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 12f * mScale)
                 rv.setTextViewText(R.id.tv_aqi_badge, "● AQI $aqiVal · $locName")
                 rv.setTextColor(R.id.tv_aqi_badge, if (aqiVal > 50 && !isLightSurface) aqiColorInt else secondaryInk)
+                rv.setTextViewTextSize(R.id.tv_aqi_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
             }
         }
 
@@ -415,7 +470,7 @@ object WidgetRenderer {
         return SpannableString("$hiStr$loStr").apply {
             setSpan(ForegroundColorSpan(hiColor), 0, hiStr.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(ForegroundColorSpan(loColor), hiStr.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(RelativeSizeSpan(0.84f), hiStr.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.88f), hiStr.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 

@@ -126,7 +126,7 @@
                         android:paddingBottom="2dp"
                         android:text="16/10 ÂL"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -238,7 +238,7 @@
                         android:paddingBottom="3dp"
                         android:text="● AQI 96"
                         android:textColor="#FFFDE047"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -254,7 +254,7 @@
                         android:paddingBottom="3dp"
                         android:text="64%"
                         android:textColor="#F2FFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -338,7 +338,7 @@
                     android:paddingBottom="2dp"
                     android:text="Giờ  |  Ngày"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="9.5sp"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -370,12 +370,12 @@
                         android:shadowRadius="2"
                         android:text="H.nay"
                         android:textColor="#E6FFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                     <ImageView
                         android:id="@+id/iv_h1_icon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:layout_marginTop="2dp"
                         android:src="@drawable/ic_weather_cloudy"
                         android:contentDescription="h1" />
@@ -392,7 +392,7 @@
                         android:shadowRadius="2"
                         android:text="23°/18°"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/tv_h1_rain"
@@ -403,7 +403,7 @@
                         android:maxLines="1"
                         android:text="98%"
                         android:textColor="#FF7DD3FC"
-                        android:textSize="9.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
                 <LinearLayout
@@ -426,12 +426,12 @@
                         android:shadowRadius="2"
                         android:text="T4"
                         android:textColor="#E6FFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                     <ImageView
                         android:id="@+id/iv_h2_icon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:layout_marginTop="2dp"
                         android:src="@drawable/ic_weather_cloudy"
                         android:contentDescription="h2" />
@@ -448,7 +448,7 @@
                         android:shadowRadius="2"
                         android:text="20°/16°"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/tv_h2_rain"
@@ -459,7 +459,7 @@
                         android:maxLines="1"
                         android:text="31%"
                         android:textColor="#FF7DD3FC"
-                        android:textSize="9.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
                 <LinearLayout
@@ -482,12 +482,12 @@
                         android:shadowRadius="2"
                         android:text="T5"
                         android:textColor="#E6FFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                     <ImageView
                         android:id="@+id/iv_h3_icon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:layout_marginTop="2dp"
                         android:src="@drawable/ic_weather_cloudy"
                         android:contentDescription="h3" />
@@ -504,7 +504,7 @@
                         android:shadowRadius="2"
                         android:text="23°/14°"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/tv_h3_rain"
@@ -515,7 +515,7 @@
                         android:maxLines="1"
                         android:text="6%"
                         android:textColor="#FF7DD3FC"
-                        android:textSize="9.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
                 <LinearLayout
@@ -538,12 +538,12 @@
                         android:shadowRadius="2"
                         android:text="T6"
                         android:textColor="#E6FFFFFF"
-                        android:textSize="10sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                     <ImageView
                         android:id="@+id/iv_h4_icon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:layout_marginTop="2dp"
                         android:src="@drawable/ic_weather_cloudy"
                         android:contentDescription="h4" />
@@ -560,7 +560,7 @@
                         android:shadowRadius="2"
                         android:text="25°/17°"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/tv_h4_rain"
@@ -571,7 +571,7 @@
                         android:maxLines="1"
                         android:text="2%"
                         android:textColor="#FF7DD3FC"
-                        android:textSize="9.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>

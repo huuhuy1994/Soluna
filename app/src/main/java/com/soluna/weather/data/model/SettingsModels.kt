@@ -1,5 +1,7 @@
 package com.soluna.weather.data.model
 
+import kotlin.math.max
+
 enum class AppIconVariant(val id: String, val label: String) {
     DEFAULT("default", "Liquid Azure (Mặc định)"),
     DARK("dark", "Obsidian Glass (Tối)"),
@@ -31,6 +33,14 @@ enum class WidgetForecastMode(val id: String, val label: String) {
     DAILY("daily", "Theo ngày")
 }
 
+data class BalancedWidgetMetrics(
+    val clockScale: Float,
+    val weatherScale: Float,
+    val metaScale: Float,
+    val forecastScale: Float,
+    val tierGapDp: Int
+)
+
 data class WidgetStyleConfig(
     val glassOpacity: Float = 0.74f,
     val blurRadius: Int = 18,
@@ -40,6 +50,7 @@ data class WidgetStyleConfig(
     val glassTintTone: GlassTintTone? = GlassTintTone.NEUTRAL,
     val clockFontStyle: ClockFontStyle? = ClockFontStyle.MEDIUM,
     val showGlassBorder: Boolean = false,
+    val showForecastDock: Boolean? = true,
     val showForecastHeader: Boolean? = true,
     val autoAdaptiveGlass: Boolean = false,
     val forecastMode: WidgetForecastMode? = WidgetForecastMode.HOURLY,
@@ -50,13 +61,72 @@ data class WidgetStyleConfig(
     val showYesterdayDiff: Boolean = true,
     val showCommuteBanner: Boolean = true,
     val showUvIndex: Boolean = true,
-    val fontScale: Float = 1.0f
+    val fontScale: Float = 1.0f,
+    val clockGroupScale: Float? = null,
+    val weatherGroupScale: Float? = null,
+    val metaGroupScale: Float? = null,
+    val forecastGroupScale: Float? = null
 ) {
     fun safeOpacity(): Float = if (glassOpacity <= 0.05f) 0.74f else glassOpacity.coerceIn(0.28f, 0.96f)
     fun safeCornerDp(): Int = if (cornerRadiusDp <= 0) 28 else cornerRadiusDp.coerceIn(14, 34)
-    fun safeFontScale(): Float = if (fontScale <= 0.1f) 1.0f else fontScale.coerceIn(0.85f, 1.20f)
+    fun safeBaseScale(): Float = if (fontScale <= 0.1f) 1.0f else fontScale.coerceIn(0.85f, 1.15f)
     fun safeShadow(): Float = textShadowStrength.coerceIn(0f, 1f)
     fun shadowStrength(): Float = safeShadow()
+    fun isForecastDockShown(): Boolean = showForecastDock != false
+
+    fun rawClockScale(): Float = (clockGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
+    fun rawWeatherScale(): Float = (weatherGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
+    fun rawMetaScale(): Float = (metaGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
+    fun rawForecastScale(): Float = (forecastGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
+
+    /**
+     * Auto-Fit Layout Engine:
+     * Detects when individual or combined component scales could collide horizontally or overflow
+     * vertical grid height, and automatically balances scales & tier gaps so nothing overlaps or clips.
+     */
+    fun computeBalancedMetrics(isMultiTierGrid: Boolean, hasCommute: Boolean, hasForecast: Boolean): BalancedWidgetMetrics {
+        var cS = rawClockScale()
+        var wS = rawWeatherScale()
+        var mS = rawMetaScale()
+        var fS = rawForecastScale()
+
+        // 1. Horizontal anti-collision between Left (Clock+Meta) and Right (Weather+Pills)
+        val horizPressure = ((cS - 1.0f).coerceAtLeast(0f) * 0.55f) +
+            ((mS - 1.0f).coerceAtLeast(0f) * 0.45f) +
+            ((wS - 1.0f).coerceAtLeast(0f) * 0.60f)
+        if (horizPressure > 0.16f) {
+            val excess = (horizPressure - 0.16f) * 0.72f
+            cS = (cS - excess * 0.45f).coerceAtLeast(0.85f)
+            wS = (wS - excess * 0.55f).coerceAtLeast(0.85f)
+        }
+
+        // 2. Vertical height-budget calculation for 5x3 / 4x3 widgets
+        var estHeightDp = 20f + (78f * max(cS * 0.85f, wS * 0.90f)) + (24f * mS)
+        if (isMultiTierGrid) {
+            if (hasCommute) estHeightDp += 36f * mS
+            if (hasForecast) estHeightDp += 108f * fS
+        }
+
+        val maxBudgetDp = if (isMultiTierGrid) 252f else 156f
+        var gapDp = 6
+
+        if (estHeightDp > maxBudgetDp) {
+            val overflowRatio = maxBudgetDp / estHeightDp
+            gapDp = if (estHeightDp > maxBudgetDp * 1.08f) 2 else 4
+            cS = (cS * overflowRatio).coerceAtLeast(0.85f)
+            wS = (wS * overflowRatio).coerceAtLeast(0.85f)
+            mS = (mS * (0.5f + 0.5f * overflowRatio)).coerceAtLeast(0.85f)
+            fS = (fS * overflowRatio).coerceAtLeast(0.85f)
+        }
+
+        return BalancedWidgetMetrics(
+            clockScale = cS,
+            weatherScale = wS,
+            metaScale = mS,
+            forecastScale = fS,
+            tierGapDp = gapDp
+        )
+    }
 }
 
 data class SolunaSettings(
@@ -129,7 +199,7 @@ data class SolunaSettings(
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 6,
+    val version: Int = 10,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )
