@@ -72,11 +72,8 @@ object WidgetRenderer {
     }
 
     private fun setTopMarginDp(rv: RemoteViews, viewId: Int, topDp: Int, density: Float) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_TOP, topDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
-        } else {
-            rv.setInt(viewId, "setPadding", 0, (topDp * density).roundToInt(), 0, 0)
-        }
+        val topPx = (topDp * density).roundToInt().coerceAtLeast(0)
+        rv.setViewPadding(viewId, 0, topPx, 0, 0)
     }
 
     enum class WidgetSize { SIZE_5X3, SIZE_4X3, SIZE_4X2, SIZE_2X2, SIZE_2X1 }
