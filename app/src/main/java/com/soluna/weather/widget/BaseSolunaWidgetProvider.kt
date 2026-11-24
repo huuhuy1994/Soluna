@@ -19,13 +19,25 @@ abstract class BaseSolunaWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             WidgetRenderer.ACTION_REFRESH_WIDGET -> {
+                val repo = WeatherRepository(context)
+                WidgetRenderer.updateAllWidgets(
+                    context, repo.getSmartCachedWeather(), repo.getSettings(), transientStatus = "Đang cập nhật..."
+                )
                 WeatherSyncWorker.enqueueImmediate(context, forceNetwork = true)
             }
             WidgetRenderer.ACTION_CYCLE_LOCATION -> {
                 val repo = WeatherRepository(context)
                 val updated = repo.cycleNextLocation()
-                WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(), updated)
+                WidgetRenderer.updateAllWidgets(
+                    context, repo.getSmartCachedWeather(), updated, transientStatus = "Đang chuyển vị trí..."
+                )
                 WeatherSyncWorker.enqueueImmediate(context, forceNetwork = true)
+            }
+            WidgetRenderer.ACTION_TOGGLE_FORECAST_MODE -> {
+                val repo = WeatherRepository(context)
+                val updated = repo.toggleWidgetForecastMode()
+                // Instant zero-latency update straight from local 48h/7d cache!
+                WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(), updated)
             }
         }
     }

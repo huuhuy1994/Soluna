@@ -23,7 +23,9 @@ import java.util.UUID
 data class SolunaUiState(
     val settings: SolunaSettings = SolunaSettings(),
     val weather: WeatherSnapshot? = null,
+    val locationSnapshots: Map<String, WeatherSnapshot> = emptyMap(),
     val isLoading: Boolean = false,
+    val isOfflineFallback: Boolean = false,
     val statusMessage: String? = null,
     val searchResults: List<SavedLocation> = emptyList(),
     val isSearching: Boolean = false
@@ -36,7 +38,8 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         SolunaUiState(
             settings = repo.getSettings(),
-            weather = repo.getSmartCachedWeather()
+            weather = repo.getSmartCachedWeather(),
+            locationSnapshots = repo.getAllLocationSnapshots()
         )
     )
     val uiState: StateFlow<SolunaUiState> = _uiState.asStateFlow()
@@ -51,14 +54,24 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             val res = repo.refreshWeather(forceNetwork = force)
             val snap = res.getOrNull() ?: repo.getSmartCachedWeather()
             val settings = repo.getSettings()
+            val allMap = repo.getAllLocationSnapshots()
             _uiState.value = _uiState.value.copy(
                 weather = snap,
                 settings = settings,
+                locationSnapshots = allMap,
                 isLoading = false,
+                isOfflineFallback = res.isFailure,
                 statusMessage = if (res.isFailure) "Đang dùng bộ đệm ngoại tuyến 48h" else null
             )
             WidgetRenderer.updateAllWidgets(getApplication(), snap, settings)
             NotificationHelper.updateStatusBarTemperature(getApplication(), snap, settings.statusBarTempEnabled)
+        }
+    }
+
+    fun prefetchAllLocations() {
+        viewModelScope.launch {
+            val all = repo.prefetchOtherSavedLocations()
+            _uiState.value = _uiState.value.copy(locationSnapshots = all)
         }
     }
 
@@ -163,6 +176,23 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             note = note.trim()
         )
         updateSettings { s -> s.copy(lunarEvents = s.lunarEvents + newEv) }
+    }
+
+    fun updateLunarEvent(id: String, title: String, day: Int, month: Int, remindBefore: Int, note: String) {
+        if (title.isBlank()) return
+        updateSettings { s ->
+            s.copy(
+                lunarEvents = s.lunarEvents.map { ev ->
+                    if (ev.id == id) ev.copy(
+                        title = title.trim(),
+                        lunarDay = day.coerceIn(1, 30),
+                        lunarMonth = month.coerceIn(1, 12),
+                        remindDaysBefore = remindBefore.coerceIn(0, 7),
+                        note = note.trim()
+                    ) else ev
+                }
+            )
+        }
     }
 
     fun deleteLunarEvent(id: String) {

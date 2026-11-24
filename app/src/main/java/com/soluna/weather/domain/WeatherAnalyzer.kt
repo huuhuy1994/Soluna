@@ -2,14 +2,18 @@ package com.soluna.weather.domain
 
 import com.soluna.weather.R
 import com.soluna.weather.data.model.CommuteAdvice
+import com.soluna.weather.data.model.GlassSurfaceMode
 import com.soluna.weather.data.model.HourlyForecast
 import com.soluna.weather.data.model.LifestyleIndex
+import com.soluna.weather.data.model.LunarDate
 import com.soluna.weather.data.model.MoldHumidityStatus
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
+import com.soluna.weather.data.model.WidgetStyleConfig
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -46,12 +50,12 @@ object WeatherAnalyzer {
     }
 
     fun aqiLabelAndColor(aqi: Int): Pair<String, Long> = when {
-        aqi <= 50 -> "Tốt" to 0xFF4ADE80
-        aqi <= 100 -> "Trung bình" to 0xFFFACC15
-        aqi <= 150 -> "Kém" to 0xFFFB923C
-        aqi <= 200 -> "Xấu" to 0xFFF87171
-        aqi <= 300 -> "Rất xấu" to 0xFFC084FC
-        else -> "Nguy hại" to 0xFFE11D48
+        aqi <= 50 -> "Tốt" to 0xFF6EE7B7
+        aqi <= 100 -> "Trung bình" to 0xFFFDE047
+        aqi <= 150 -> "Kém" to 0xFFFDBA74
+        aqi <= 200 -> "Xấu" to 0xFFFCA5A5
+        aqi <= 300 -> "Rất xấu" to 0xFFD8B4FE
+        else -> "Nguy hại" to 0xFFFB7185
     }
 
     fun uvLabel(uv: Double): String = when {
@@ -62,8 +66,16 @@ object WeatherAnalyzer {
         else -> "Cực đại"
     }
 
+    fun formatWind(kmh: Double, useMs: Boolean): String {
+        return if (useMs) {
+            String.format(Locale.US, "%.1f m/s", kmh / 3.6)
+        } else {
+            "${kmh.roundToInt()} km/h"
+        }
+    }
+
     fun yesterdayDiffText(currentTemp: Double, yesterdayTemp: Double?): String {
-        if (yesterdayTemp == null) return "Dữ liệu ổn định"
+        if (yesterdayTemp == null) return "Ổn định"
         val diff = (currentTemp - yesterdayTemp).roundToInt()
         return when {
             diff >= 2 -> "Ấm hơn hôm qua ${diff}°C"
@@ -72,9 +84,58 @@ object WeatherAnalyzer {
         }
     }
 
-    /**
-     * Đánh giá nguy cơ Nồm ẩm dựa trên Điểm sương (Dew Point) và Độ ẩm tương đối.
-     */
+    fun yesterdayShortArrow(currentTemp: Double, yesterdayTemp: Double?): String? {
+        if (yesterdayTemp == null) return null
+        val diff = (currentTemp - yesterdayTemp).roundToInt()
+        return when {
+            diff >= 2 -> "↑${diff}° hôm qua"
+            diff <= -2 -> "↓${abs(diff)}° hôm qua"
+            else -> "Bằng hôm qua"
+        }
+    }
+
+    fun resolveEffectiveGlassMode(style: WidgetStyleConfig, isDay: Boolean): GlassSurfaceMode {
+        val base = style.glassSurfaceMode ?: GlassSurfaceMode.SMOKED
+        if (!style.autoAdaptiveGlass) return base
+        return if (isDay) {
+            if (base == GlassSurfaceMode.SMOKED) GlassSurfaceMode.FROSTED_LIGHT else base
+        } else {
+            if (base == GlassSurfaceMode.FROSTED_LIGHT || base == GlassSurfaceMode.ATMOSPHERIC) {
+                GlassSurfaceMode.SMOKED
+            } else base
+        }
+    }
+
+    fun buildSmartDailyBrief(snapshot: WeatherSnapshot, lunar: LunarDate): String {
+        val desc = weatherCodeToDescription(snapshot.weatherCode).lowercase()
+        val temp = snapshot.currentTemp.roundToInt()
+        val diff = snapshot.yesterdaySameHourTemp?.let { (snapshot.currentTemp - it).roundToInt() }
+        val diffPhrase = when {
+            diff != null && diff <= -3 -> ", lạnh hơn hôm qua ${abs(diff)}°"
+            diff != null && diff >= 3 -> ", ấm hơn hôm qua ${diff}°"
+            else -> ""
+        }
+        val next6h = nextHourlyItems(snapshot, 6)
+        val peakRain = next6h.maxByOrNull { it.rainProbability }
+        val rainPhrase = when {
+            peakRain != null && peakRain.rainProbability >= 55 -> "khả năng mưa ${peakRain.rainProbability}% lúc ${peakRain.hourLabel}"
+            else -> "vài giờ tới khá tạnh ráo"
+        }
+        val (aqiLabel, _) = aqiLabelAndColor(snapshot.airQuality.usAqi)
+        val aqiPhrase = if (snapshot.airQuality.usAqi > 100) {
+            "nhưng AQI đang mức ${aqiLabel.lowercase()}"
+        } else {
+            "không khí ${aqiLabel.lowercase()}"
+        }
+        val lunarNote = when {
+            lunar.holidayName != null -> " • Hôm nay là ${lunar.holidayName}."
+            lunar.day == 1 -> " • Hôm nay là Mùng 1 Âm lịch."
+            lunar.day == 15 -> " • Hôm nay là ngày Rằm."
+            else -> "."
+        }
+        return "Trời $desc ${temp}°$diffPhrase; $rainPhrase, $aqiPhrase$lunarNote"
+    }
+
     fun analyzeNomAm(tempC: Double, humidity: Int, dewPointC: Double): MoldHumidityStatus {
         val spread = tempC - dewPointC
         return when {
@@ -96,9 +157,6 @@ object WeatherAnalyzer {
         }
     }
 
-    /**
-     * Tự trượt sang mốc dự báo giờ hiện tại khi ngoại tuyến (Smart Offline Cache).
-     */
     fun resolveLiveSnapshot(snapshot: WeatherSnapshot): WeatherSnapshot {
         val nowSec = Instant.now().epochSecond
         val nearest = snapshot.hourly48h.minByOrNull { abs(it.epochSeconds - nowSec) }
@@ -124,9 +182,11 @@ object WeatherAnalyzer {
 
     fun buildCommuteAdvices(snapshot: WeatherSnapshot, settings: SolunaSettings): List<CommuteAdvice> {
         val zone = ZoneId.systemDefault()
+        val morningTarget = (settings.morningCommuteHour + if (settings.morningCommuteMinute >= 35) 1 else 0) % 24
+        val eveningTarget = (settings.eveningCommuteHour + if (settings.eveningCommuteMinute >= 35) 1 else 0) % 24
         val slots = listOf(
-            "Sáng ${"%02d:%02d".format(settings.morningCommuteHour, settings.morningCommuteMinute)}" to settings.morningCommuteHour,
-            "Chiều ${"%02d:%02d".format(settings.eveningCommuteHour, settings.eveningCommuteMinute)}" to settings.eveningCommuteHour
+            "Sáng ${"%02d:%02d".format(settings.morningCommuteHour, settings.morningCommuteMinute)}" to morningTarget,
+            "Chiều ${"%02d:%02d".format(settings.eveningCommuteHour, settings.eveningCommuteMinute)}" to eveningTarget
         )
         val today = LocalDateTime.now(zone).toLocalDate()
 
@@ -142,10 +202,10 @@ object WeatherAnalyzer {
                 CommuteAdvice(label, targetHour, snapshot.currentTemp, 0, "Ổn định", false)
             } else {
                 val (badge, warn) = when {
-                    match.rainProbability >= 55 || match.precipitationMm >= 1.5 -> "Mang áo mưa" to true
-                    match.rainProbability >= 35 -> "Có thể mưa nhẹ" to true
-                    match.temperature <= 17.0 || match.windSpeedKmh >= 24.0 -> "Gió lạnh • Mặc ấm" to true
-                    match.uvIndex >= 7.0 -> "Nắng gắt • Che nắng" to true
+                    match.rainProbability >= 55 || match.precipitationMm >= 1.5 -> "Áo mưa" to true
+                    match.rainProbability >= 35 -> "Mưa nhẹ" to true
+                    match.temperature <= 17.0 || match.windSpeedKmh >= 24.0 -> "Gió lạnh" to true
+                    match.uvIndex >= 7.0 -> "Nắng gắt" to true
                     else -> "Thuận lợi" to false
                 }
                 CommuteAdvice(label, targetHour, match.temperature, match.rainProbability, badge, warn)
@@ -153,7 +213,7 @@ object WeatherAnalyzer {
         }
     }
 
-    fun buildLifestyleIndices(snapshot: WeatherSnapshot): List<LifestyleIndex> {
+    fun buildLifestyleIndices(snapshot: WeatherSnapshot, windUnitMs: Boolean = false): List<LifestyleIndex> {
         val next4h = nextHourlyItems(snapshot, 4)
         val maxRain = next4h.maxOfOrNull { it.rainProbability } ?: 0
         val nom = analyzeNomAm(snapshot.currentTemp, snapshot.humidity, snapshot.dewPoint)
@@ -161,8 +221,8 @@ object WeatherAnalyzer {
 
         val commuteIdx = when {
             maxRain >= 55 -> LifestyleIndex("Di chuyển ngoài trời", "Lưu ý mưa", "Khả năng mưa tới ${maxRain}% trong 4h tới, mang áo mưa.", true)
-            snapshot.windSpeedKmh >= 25 -> LifestyleIndex("Di chuyển ngoài trời", "Gió mạnh", "Gió ${snapshot.windSpeedKmh.roundToInt()} km/h, chú ý giữ tay lái.", true)
-            else -> LifestyleIndex("Di chuyển ngoài trời", "Thuận lợi", "Tầm nhìn ${snapshot.visibilityKm.roundToInt()} km, trời thoáng.", false)
+            snapshot.windSpeedKmh >= 25 -> LifestyleIndex("Di chuyển ngoài trời", "Gió mạnh", "Gió ${formatWind(snapshot.windSpeedKmh, windUnitMs)}, chú ý giữ tay lái.", true)
+            else -> LifestyleIndex("Di chuyển ngoài trời", "Thuận lợi", "Tầm nhìn ${snapshot.visibilityKm.roundToInt()} km, gió ${formatWind(snapshot.windSpeedKmh, windUnitMs)}.", false)
         }
 
         val healthIdx = when {
@@ -182,11 +242,16 @@ object WeatherAnalyzer {
 
     fun isQuietHoursNow(settings: SolunaSettings): Boolean {
         if (!settings.quietHoursEnabled) return false
-        val hour = LocalDateTime.now().hour
-        return if (settings.quietStartHour > settings.quietEndHour) {
-            hour >= settings.quietStartHour || hour < settings.quietEndHour
+        val now = LocalDateTime.now()
+        val nowMin = now.hour * 60 + now.minute
+        val startMin = settings.quietStartHour * 60 + settings.quietStartMinute
+        val endMin = settings.quietEndHour * 60 + settings.quietEndMinute
+        return if (startMin > endMin) {
+            nowMin >= startMin || nowMin < endMin
+        } else if (startMin < endMin) {
+            nowMin in startMin until endMin
         } else {
-            hour in settings.quietStartHour until settings.quietEndHour
+            false
         }
     }
 }

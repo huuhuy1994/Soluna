@@ -6,18 +6,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.soluna.weather.data.model.GlassSurfaceMode
 import com.soluna.weather.data.model.WidgetStyleConfig
+import com.soluna.weather.domain.WeatherAnalyzer
 
 object WallpaperGlassHelper {
 
-    /**
-     * Tạo bitmap nền Liquid Glass chuẩn ColorOS 17 cho RemoteViews:
-     * - Độ mờ trong suốt theo thanh trượt trong Widget Studio
-     * - Chuyển sắc nhẹ theo thời tiết thực tế (nắng, mưa, đêm)
-     * - Viền bắt sáng mảnh (specular rim highlight) ở cạnh trên
-     */
     fun renderLiquidGlassBitmap(
         context: Context,
         widthPx: Int,
@@ -31,27 +28,61 @@ object WallpaperGlassHelper {
         val h = heightPx.coerceIn(80, 720)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
+
+        // Pure Floating Text (0% frame background, only ultra-soft legibility vignette if shadow > 0)
+        if (effectiveMode == GlassSurfaceMode.PURE_FLOATING) {
+            val shadowStrength = style.textShadowStrength.coerceIn(0f, 1f)
+            if (shadowStrength > 0.15f) {
+                val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        w * 0.5f, h * 0.5f, w * 0.68f,
+                        Color.argb((shadowStrength * 52).toInt(), 0, 0, 0),
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+            }
+            return bmp
+        }
+
         val density = context.resources.displayMetrics.density
         val radius = if (isCapsule) h / 2f else style.cornerRadiusDp * density
-        val rect = RectF(1.5f, 1.5f, w - 1.5f, h - 1.5f)
+        val inset = (1.2f * density).coerceAtLeast(1.5f)
+        val rect = RectF(inset, inset, w - inset, h - inset)
 
-        val alphaFill = (style.glassOpacity.coerceIn(0.18f, 0.96f) * 255).toInt()
-        val (topColor, bottomColor) = resolveAtmosphericColors(weatherCode, isDay, alphaFill, style.useWallpaperGlass)
+        val opacity = style.glassOpacity.coerceIn(0.32f, 0.96f)
+        val (topColor, bottomColor, accentGlow) = resolveColors(effectiveMode, weatherCode, isDay, opacity)
 
-        // Base glass translucent gradient
+        // 1. Base Liquid Glass Gradient
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, w * 0.65f, h.toFloat(),
+                0f, 0f, w * 0.4f, h.toFloat(),
                 topColor, bottomColor, Shader.TileMode.CLAMP
             )
         }
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
 
-        // Subtle frosted milky sheen (top half optical reflection)
-        val sheenAlpha = ((0.18f + style.blurRadius / 120f) * 255).toInt().coerceIn(25, 95)
+        // 2. Ambient Weather Glow behind top-right hero
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w * 0.84f, h * 0.24f, w * 0.55f,
+                accentGlow, Color.TRANSPARENT, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, radius, radius, glowPaint)
+
+        // 3. Delicate Specular Top Sheen
+        val isLight = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
+        val sheenAlpha = if (isLight) {
+            ((0.28f + style.blurRadius / 180f) * 255).toInt().coerceIn(45, 110)
+        } else {
+            ((0.08f + style.blurRadius / 260f) * 255).toInt().coerceIn(16, 48)
+        }
         val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, 0f, h * 0.55f,
+                0f, 0f, 0f, h * 0.42f,
                 Color.argb(sheenAlpha, 255, 255, 255),
                 Color.argb(0, 255, 255, 255),
                 Shader.TileMode.CLAMP
@@ -59,14 +90,14 @@ object WallpaperGlassHelper {
         }
         canvas.drawRoundRect(rect, radius, radius, sheenPaint)
 
-        // 1px Specular Rim Border (bright top-left, soft bottom-right)
+        // 4. Razor-thin ColorOS 17 Specular Rim Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.STROKE
-            strokeWidth = (1.2f * density).coerceAtLeast(2f)
+            strokeWidth = (1.1f * density).coerceAtLeast(1.8f)
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
-                Color.argb(175, 255, 255, 255),
-                Color.argb(55, 255, 255, 255),
+                if (isLight) Color.argb(230, 255, 255, 255) else Color.argb(168, 255, 255, 255),
+                if (isLight) Color.argb(120, 210, 224, 240) else Color.argb(48, 255, 255, 255),
                 Shader.TileMode.CLAMP
             )
         }
@@ -75,23 +106,52 @@ object WallpaperGlassHelper {
         return bmp
     }
 
-    private fun resolveAtmosphericColors(
+    private fun resolveColors(
+        mode: GlassSurfaceMode,
         code: Int,
         isDay: Boolean,
-        alpha: Int,
-        wallpaperGlassMode: Boolean
-    ): Pair<Int, Int> {
-        if (wallpaperGlassMode) {
-            return Color.argb((alpha * 0.68f).toInt(), 245, 250, 255) to
-                Color.argb((alpha * 0.52f).toInt(), 180, 210, 245)
+        opacity: Float
+    ): Triple<Int, Int, Int> {
+        val accent = when {
+            !isDay -> Color.argb(65, 92, 148, 255)
+            code in 95..99 -> Color.argb(65, 136, 122, 230)
+            code in 51..82 -> Color.argb(72, 74, 178, 255)
+            code in 0..1 -> Color.argb(75, 255, 206, 102)
+            else -> Color.argb(62, 120, 196, 255)
         }
-        return when {
-            !isDay -> Color.argb(alpha, 28, 43, 82) to Color.argb(alpha, 12, 18, 38)
-            code in 95..99 -> Color.argb(alpha, 54, 65, 94) to Color.argb(alpha, 28, 34, 54)
-            code in 51..82 -> Color.argb(alpha, 65, 108, 156) to Color.argb(alpha, 34, 64, 108)
-            code in 45..48 -> Color.argb(alpha, 126, 152, 178) to Color.argb(alpha, 78, 103, 128)
-            code == 3 -> Color.argb(alpha, 96, 140, 188) to Color.argb(alpha, 56, 94, 142)
-            else -> Color.argb(alpha, 66, 168, 242) to Color.argb(alpha, 31, 98, 206)
+
+        return when (mode) {
+            GlassSurfaceMode.SMOKED -> {
+                val topA = (opacity * 0.72f * 255).toInt().coerceIn(95, 218)
+                val botA = (opacity * 0.85f * 255).toInt().coerceIn(115, 236)
+                Triple(Color.argb(topA, 20, 30, 48), Color.argb(botA, 11, 17, 30), accent)
+            }
+            GlassSurfaceMode.FROSTED_LIGHT -> {
+                val topA = (opacity * 0.88f * 255).toInt().coerceIn(165, 240)
+                val botA = (opacity * 0.82f * 255).toInt().coerceIn(148, 228)
+                Triple(
+                    Color.argb(topA, 246, 250, 255),
+                    Color.argb(botA, 224, 236, 248),
+                    Color.argb(55, 130, 198, 255)
+                )
+            }
+            GlassSurfaceMode.ATMOSPHERIC -> {
+                val a = (opacity * 0.88f * 255).toInt().coerceIn(120, 235)
+                val (c1, c2) = when {
+                    !isDay -> Color.argb(a, 18, 30, 62) to Color.argb(a, 9, 14, 30)
+                    code in 95..99 -> Color.argb(a, 38, 48, 74) to Color.argb(a, 20, 26, 44)
+                    code in 51..82 -> Color.argb(a, 34, 68, 112) to Color.argb(a, 19, 40, 74)
+                    code in 45..48 -> Color.argb(a, 62, 82, 104) to Color.argb(a, 38, 52, 70)
+                    code == 3 -> Color.argb(a, 46, 76, 114) to Color.argb(a, 24, 46, 78)
+                    else -> Color.argb(a, 30, 104, 186) to Color.argb(a, 17, 56, 128)
+                }
+                Triple(c1, c2, accent)
+            }
+            GlassSurfaceMode.CRYSTAL, GlassSurfaceMode.PURE_FLOATING -> {
+                val topA = (opacity * 0.44f * 255).toInt().coerceIn(55, 145)
+                val botA = (opacity * 0.56f * 255).toInt().coerceIn(72, 170)
+                Triple(Color.argb(topA, 28, 38, 56), Color.argb(botA, 16, 22, 36), accent)
+            }
         }
     }
 }

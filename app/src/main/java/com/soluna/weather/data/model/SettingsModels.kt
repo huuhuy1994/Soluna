@@ -6,11 +6,29 @@ enum class AppIconVariant(val id: String, val label: String) {
     FROSTED("frosted", "Frosted Pearl (Kính mờ)")
 }
 
+enum class GlassSurfaceMode(val id: String, val label: String) {
+    SMOKED("smoked", "Kính khói tương phản cao"),
+    ATMOSPHERIC("atmospheric", "Kính màu khí quyển"),
+    FROSTED_LIGHT("frosted_light", "Kính sáng chữ tối"),
+    CRYSTAL("crystal", "Kính trong suốt nhẹ"),
+    PURE_FLOATING("pure_floating", "Không nền • Chữ nổi 0%")
+}
+
+enum class WidgetForecastMode(val id: String, val label: String) {
+    HOURLY("hourly", "Theo giờ"),
+    DAILY("daily", "Theo ngày")
+}
+
 data class WidgetStyleConfig(
-    val glassOpacity: Float = 0.72f,
+    val glassOpacity: Float = 0.78f,
     val blurRadius: Int = 18,
-    val cornerRadiusDp: Int = 26,
+    val cornerRadiusDp: Int = 28,
     val useWallpaperGlass: Boolean = false,
+    val glassSurfaceMode: GlassSurfaceMode? = GlassSurfaceMode.SMOKED,
+    val autoAdaptiveGlass: Boolean = false,
+    val forecastMode: WidgetForecastMode? = WidgetForecastMode.HOURLY,
+    val use24HourClock: Boolean? = true,
+    val textShadowStrength: Float = 0.65f,
     val showLunarDate: Boolean = true,
     val showAqiBadge: Boolean = true,
     val showYesterdayDiff: Boolean = true,
@@ -32,15 +50,26 @@ data class SolunaSettings(
     ),
     val activeLocationIndex: Int = 0,
     val useGpsLocation: Boolean = true,
+    val commuteEnabled: Boolean? = true,
     val morningCommuteHour: Int = 7,
     val morningCommuteMinute: Int = 30,
     val eveningCommuteHour: Int = 17,
     val eveningCommuteMinute: Int = 30,
     val quietHoursEnabled: Boolean = true,
     val quietStartHour: Int = 23,
+    val quietStartMinute: Int = 0,
     val quietEndHour: Int = 5,
+    val quietEndMinute: Int = 0,
     val earlyRainAqiAlerts: Boolean = true,
+    val rainAlertThreshold: Int = 65,
+    val aqiAlertThreshold: Int = 150,
+    val coldDropThreshold: Int = 5,
+    val morningBriefEnabled: Boolean = false,
+    val morningBriefHour: Int = 6,
+    val morningBriefMinute: Int = 45,
     val statusBarTempEnabled: Boolean = false,
+    val liveAtmosphereEnabled: Boolean? = true,
+    val windUnitMs: Boolean = false,
     val waqiToken: String = "",
     val refreshIntervalMinutes: Int = 30,
     val iconVariant: AppIconVariant = AppIconVariant.DEFAULT,
@@ -62,10 +91,13 @@ data class SolunaSettings(
         }
         return savedLocations[activeLocationIndex.coerceIn(0, savedLocations.lastIndex)]
     }
+
+    fun isCommuteEnabled(): Boolean = commuteEnabled != false
+    fun isLiveAtmosphereEnabled(): Boolean = liveAtmosphereEnabled != false
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 1,
+    val version: Int = 4,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )

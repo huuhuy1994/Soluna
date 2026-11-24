@@ -41,7 +41,7 @@ class SolunaStorage(context: Context) {
 
     fun exportBackupJson(): String {
         val payload = SolunaBackupPayload(
-            version = 1,
+            version = 4,
             exportedAtMillis = System.currentTimeMillis(),
             settings = loadSettings()
         )
@@ -63,10 +63,17 @@ class SolunaStorage(context: Context) {
         prefs.edit().putLong(KEY_LAST_ALERT_TS, ts).apply()
     }
 
+    fun getLastMorningBriefDate(): String = prefs.getString(KEY_LAST_BRIEF_DATE, "") ?: ""
+
+    fun setLastMorningBriefDate(isoDate: String) {
+        prefs.edit().putString(KEY_LAST_BRIEF_DATE, isoDate).apply()
+    }
+
     companion object {
         private const val KEY_SETTINGS = "soluna_settings"
         private const val KEY_CACHE_PREFIX = "weather_cache_"
         private const val KEY_LAST_ACTIVE_CACHE = "weather_last_active"
         private const val KEY_LAST_ALERT_TS = "last_alert_ts"
+        private const val KEY_LAST_BRIEF_DATE = "last_brief_date"
     }
 }

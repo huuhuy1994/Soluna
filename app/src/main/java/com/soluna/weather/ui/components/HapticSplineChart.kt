@@ -36,6 +36,8 @@ import kotlin.math.roundToInt
 @Composable
 fun HapticSplineChart(
     hourly: List<HourlyForecast>,
+    windUnitMs: Boolean = false,
+    isLoading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (hourly.size < 2) return
@@ -45,7 +47,7 @@ fun HapticSplineChart(
 
     val active = items[selectedIdx.coerceIn(0, items.lastIndex)]
 
-    LiquidGlassCard(modifier = modifier.fillMaxWidth()) {
+    LiquidGlassCard(modifier = modifier.fillMaxWidth().glassShimmer(isLoading)) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -54,7 +56,7 @@ fun HapticSplineChart(
             ) {
                 Column {
                     Text(
-                        text = "Biểu đồ 24 giờ • Kéo để xem chi tiết",
+                        text = "Biểu đồ 24 giờ • Kéo để xem từng mốc",
                         color = Color.White.copy(alpha = 0.78f),
                         fontSize = 12.sp
                     )
@@ -73,8 +75,8 @@ fun HapticSplineChart(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Gió ${active.windSpeedKmh.roundToInt()} km/h",
-                        color = Color.White.copy(alpha = 0.72f),
+                        text = "Gió ${WeatherAnalyzer.formatWind(active.windSpeedKmh, windUnitMs)}",
+                        color = Color.White.copy(alpha = 0.76f),
                         fontSize = 11.sp
                     )
                 }
@@ -181,16 +183,8 @@ fun HapticSplineChart(
                     end = Offset(activePt.x, h - botPad),
                     strokeWidth = 2f
                 )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.35f),
-                    radius = 16f,
-                    center = activePt
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = 7f,
-                    center = activePt
-                )
+                drawCircle(color = Color.White.copy(alpha = 0.35f), radius = 16f, center = activePt)
+                drawCircle(color = Color.White, radius = 7f, center = activePt)
             }
 
             Row(
@@ -201,7 +195,7 @@ fun HapticSplineChart(
                 ticks.forEach { i ->
                     Text(
                         text = items[i].hourLabel,
-                        color = Color.White.copy(alpha = 0.70f),
+                        color = Color.White.copy(alpha = 0.72f),
                         fontSize = 11.sp
                     )
                 }

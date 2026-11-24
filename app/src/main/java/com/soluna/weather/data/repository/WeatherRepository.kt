@@ -5,6 +5,7 @@ import com.soluna.weather.data.local.SolunaStorage
 import com.soluna.weather.data.model.SavedLocation
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
+import com.soluna.weather.data.model.WidgetForecastMode
 import com.soluna.weather.data.remote.WeatherApiClient
 import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.util.LocationHelper
@@ -28,6 +29,17 @@ class WeatherRepository(
         val active = settings.currentLocation()
         val cached = storage.loadCachedWeather(active.id) ?: storage.loadLastActiveWeather()
         return cached?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
+    }
+
+    fun getAllLocationSnapshots(): Map<String, WeatherSnapshot> {
+        val settings = storage.loadSettings()
+        val map = mutableMapOf<String, WeatherSnapshot>()
+        for (loc in settings.savedLocations) {
+            storage.loadCachedWeather(loc.id)?.let {
+                map[loc.id] = WeatherAnalyzer.resolveLiveSnapshot(it)
+            }
+        }
+        return map
     }
 
     suspend fun refreshWeather(forceNetwork: Boolean = true): Result<WeatherSnapshot> {
@@ -60,6 +72,23 @@ class WeatherRepository(
         }
     }
 
+    suspend fun prefetchOtherSavedLocations(): Map<String, WeatherSnapshot> {
+        val settings = storage.loadSettings()
+        val map = getAllLocationSnapshots().toMutableMap()
+        val now = System.currentTimeMillis()
+        for (loc in settings.savedLocations) {
+            val existing = map[loc.id]
+            if (existing == null || now - existing.fetchedAtMillis > 25 * 60 * 1000L) {
+                runCatching {
+                    val fresh = api.fetchFullWeather(loc, settings.waqiToken)
+                    storage.saveCachedWeather(fresh)
+                    map[loc.id] = fresh
+                }
+            }
+        }
+        return map
+    }
+
     suspend fun searchCity(query: String): List<SavedLocation> = api.searchLocations(query)
 
     suspend fun detectAndPinGpsLocation(): SavedLocation? {
@@ -90,6 +119,14 @@ class WeatherRepository(
         return updateSettings { s ->
             if (s.savedLocations.size <= 1) s
             else s.copy(activeLocationIndex = (s.activeLocationIndex + 1) % s.savedLocations.size)
+        }
+    }
+
+    fun toggleWidgetForecastMode(): SolunaSettings {
+        return updateSettings { s ->
+            val cur = s.widgetStyle.forecastMode ?: WidgetForecastMode.HOURLY
+            val next = if (cur == WidgetForecastMode.HOURLY) WidgetForecastMode.DAILY else WidgetForecastMode.HOURLY
+            s.copy(widgetStyle = s.widgetStyle.copy(forecastMode = next))
         }
     }
 }

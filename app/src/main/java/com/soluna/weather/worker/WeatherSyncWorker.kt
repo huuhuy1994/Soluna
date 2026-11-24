@@ -30,6 +30,7 @@ class WeatherSyncWorker(
         WidgetRenderer.updateAllWidgets(applicationContext, snapshot, settings)
 
         if (snapshot != null) {
+            NotificationHelper.evaluateMorningBrief(applicationContext, snapshot, settings, repo.storage)
             NotificationHelper.evaluateEarlyAlerts(applicationContext, snapshot, settings, repo.storage)
             NotificationHelper.updateStatusBarTemperature(
                 applicationContext, snapshot, settings.statusBarTempEnabled

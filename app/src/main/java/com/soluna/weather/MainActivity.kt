@@ -11,6 +11,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.soluna.weather.ui.SolunaViewModel
 import com.soluna.weather.ui.components.FloatingGlassDock
+import com.soluna.weather.ui.components.LiveAtmosphericCanvas
 import com.soluna.weather.ui.screens.LunarCalendarScreen
 import com.soluna.weather.ui.screens.SettingsScreen
 import com.soluna.weather.ui.screens.WeatherScreen
@@ -42,7 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        initialTabFromIntent = intent?.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0) ?: 0
+        handleIntentAction(intent)
 
         setContent {
             SolunaTheme {
@@ -53,7 +61,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        initialTabFromIntent = intent.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0)
+        handleIntentAction(intent)
+    }
+
+    private fun handleIntentAction(intent: Intent?) {
+        when (intent?.action) {
+            "com.soluna.weather.ACTION_SHORTCUT_REFRESH" -> {
+                initialTabFromIntent = 0
+                viewModel.refreshWeather(force = true)
+            }
+            "com.soluna.weather.ACTION_SHORTCUT_LUNAR" -> {
+                initialTabFromIntent = 1
+            }
+            "com.soluna.weather.ACTION_SHORTCUT_STUDIO" -> {
+                initialTabFromIntent = 2
+            }
+            else -> {
+                initialTabFromIntent = intent?.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0) ?: 0
+            }
+        }
     }
 }
 
@@ -115,67 +141,88 @@ private fun SolunaRoot(
         }
     }
 
-    val skyBrush = dynamicSkyBrush(
-        weatherCode = state.weather?.weatherCode ?: 1,
-        isDay = state.weather?.isDay ?: true
-    )
+    val wCode = state.weather?.weatherCode ?: 1
+    val wIsDay = state.weather?.isDay ?: true
+    val skyBrush = dynamicSkyBrush(weatherCode = wCode, isDay = wIsDay)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(skyBrush)
     ) {
-        when (activeTab) {
-            0 -> WeatherScreen(
-                state = state,
-                onRefresh = { viewModel.refreshWeather(force = true) },
-                onSearchCities = viewModel::searchCities,
-                onSelectLocation = viewModel::selectLocationIndex,
-                onAddLocation = viewModel::addAndSelectLocation,
-                onRemoveLocation = viewModel::removeLocation,
-                onDetectGps = {
-                    locationPermLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
+        // Subtle Real-Time Atmospheric Particles Canvas
+        LiveAtmosphericCanvas(
+            weatherCode = wCode,
+            isDay = wIsDay,
+            windSpeedKmh = state.weather?.windSpeedKmh ?: 8.0,
+            enabled = state.settings.isLiveAtmosphereEnabled()
+        )
+
+        // Fluid Horizontal Slide + Fade Tab Transitions
+        AnimatedContent(
+            targetState = activeTab,
+            transitionSpec = {
+                val direction = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(260)) { it / 6 * direction } + fadeIn(tween(240)))
+                    .togetherWith(slideOutHorizontally(tween(220)) { -it / 6 * direction } + fadeOut(tween(180)))
+            },
+            label = "solunaTabTransition"
+        ) { tab ->
+            when (tab) {
+                0 -> WeatherScreen(
+                    state = state,
+                    onRefresh = { viewModel.refreshWeather(force = true) },
+                    onPrefetchAllLocations = viewModel::prefetchAllLocations,
+                    onSearchCities = viewModel::searchCities,
+                    onSelectLocation = viewModel::selectLocationIndex,
+                    onAddLocation = viewModel::addAndSelectLocation,
+                    onRemoveLocation = viewModel::removeLocation,
+                    onDetectGps = {
+                        locationPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
                         )
-                    )
-                },
-                onOpenLunarTab = { activeTab = 1 }
-            )
+                    },
+                    onUpdateSettings = viewModel::updateSettings,
+                    onOpenLunarTab = { activeTab = 1 }
+                )
 
-            1 -> LunarCalendarScreen(
-                events = state.settings.lunarEvents,
-                onAddEvent = viewModel::addLunarEvent,
-                onDeleteEvent = viewModel::deleteLunarEvent
-            )
+                1 -> LunarCalendarScreen(
+                    events = state.settings.lunarEvents,
+                    onAddEvent = viewModel::addLunarEvent,
+                    onEditEvent = viewModel::updateLunarEvent,
+                    onDeleteEvent = viewModel::deleteLunarEvent
+                )
 
-            2 -> WidgetStudioScreen(
-                state = state,
-                onUpdateStyle = viewModel::updateWidgetStyle,
-                onApplyWidgets = viewModel::applyWidgetsNow
-            )
+                2 -> WidgetStudioScreen(
+                    state = state,
+                    onUpdateStyle = viewModel::updateWidgetStyle,
+                    onApplyWidgets = viewModel::applyWidgetsNow
+                )
 
-            else -> SettingsScreen(
-                settings = state.settings,
-                onUpdateSettings = viewModel::updateSettings,
-                onSwitchIcon = viewModel::switchAppIcon,
-                onRequestLocationPerm = {
-                    locationPermLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
+                else -> SettingsScreen(
+                    settings = state.settings,
+                    onUpdateSettings = viewModel::updateSettings,
+                    onSwitchIcon = viewModel::switchAppIcon,
+                    onRequestLocationPerm = {
+                        locationPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
                         )
-                    )
-                },
-                onRequestNotificationPerm = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                },
-                onExportBackup = { exportLauncher.launch("soluna_backup.json") },
-                onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) }
-            )
+                    },
+                    onRequestNotificationPerm = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onExportBackup = { exportLauncher.launch("soluna_backup.json") },
+                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) }
+                )
+            }
         }
 
         FloatingGlassDock(
