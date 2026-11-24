@@ -43,6 +43,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <!-- Icon Variant 2: Obsidian Dark Glass -->
@@ -58,6 +61,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <!-- Icon Variant 3: Frosted Pearl Glass -->
@@ -73,7 +79,42 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
+
+        <!-- Widget 5x3 Wide Flagship -->
+        <receiver
+            android:name=".widget.SolunaWidget5x3Provider"
+            android:exported="true"
+            android:label="@string/widget_5x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.soluna.weather.ACTION_REFRESH_WIDGET" />
+                <action android:name="com.soluna.weather.ACTION_CYCLE_LOCATION" />
+                <action android:name="com.soluna.weather.ACTION_TOGGLE_FORECAST_MODE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_5x3" />
+        </receiver>
+
+        <!-- Widget 4x3 Full -->
+        <receiver
+            android:name=".widget.SolunaWidget4x3Provider"
+            android:exported="true"
+            android:label="@string/widget_4x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.soluna.weather.ACTION_REFRESH_WIDGET" />
+                <action android:name="com.soluna.weather.ACTION_CYCLE_LOCATION" />
+                <action android:name="com.soluna.weather.ACTION_TOGGLE_FORECAST_MODE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_4x3" />
+        </receiver>
 
         <!-- Widget 4x2 Standard -->
         <receiver
@@ -88,21 +129,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_4x2" />
-        </receiver>
-
-        <!-- Widget 4x3 Full -->
-        <receiver
-            android:name=".widget.SolunaWidget4x3Provider"
-            android:exported="true"
-            android:label="@string/widget_4x3_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.soluna.weather.ACTION_REFRESH_WIDGET" />
-                <action android:name="com.soluna.weather.ACTION_CYCLE_LOCATION" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_4x3" />
         </receiver>
 
         <!-- Widget 2x2 Minimal -->
@@ -135,7 +161,7 @@
                 android:resource="@xml/widget_info_2x1" />
         </receiver>
 
-        <!-- Boot Receiver to re-schedule widgets & refresh -->
+        <!-- Boot Receiver -->
         <receiver
             android:name=".worker.ScreenUnlockReceiver"
             android:exported="true">
