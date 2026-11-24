@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -46,6 +48,7 @@ import com.soluna.weather.data.model.AppIconVariant
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.ui.components.LiquidGlassCard
 import com.soluna.weather.ui.components.solunaGlassTextFieldColors
+import com.soluna.weather.util.ClockAppHelper
 import com.soluna.weather.util.ColorOsPermissionHelper
 import kotlin.math.roundToInt
 
@@ -62,6 +65,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var waqiInput by remember(settings.waqiToken) { mutableStateOf(settings.waqiToken) }
     val checklist = ColorOsPermissionHelper.getChecklist(context)
+    var showClockPicker by remember { mutableStateOf(false) }
 
     fun openTimePicker(initHour: Int, initMinute: Int, onPicked: (Int, Int) -> Unit) {
         TimePickerDialog(
@@ -292,6 +296,45 @@ fun SettingsScreen(
             }
         }
 
+
+        // Clock App Action when tapping Widget Clock
+        item {
+            val currentClockLabel = ClockAppHelper.getAppLabel(context, settings.preferredClockPackage)
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Ứng dụng mở khi chạm vào Giờ trên Widget", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Đang chọn: $currentClockLabel",
+                        color = Color(0xFF9BDFFF),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showClockPicker = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
+                        ) {
+                            Text("Chọn app Đồng hồ", color = Color.White, fontSize = 12.5.sp)
+                        }
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(ClockAppHelper.buildClockLaunchIntent(context, settings.preferredClockPackage))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF53CCF8))
+                        ) {
+                            Text("Mở thử ngay", color = Color(0xFF0A1931), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // 3 ColorOS 17 App Icon Variants (Halo-free 3D Liquid Glass)
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -441,6 +484,60 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showClockPicker) {
+        val apps = remember { ClockAppHelper.getAvailableClockApps(context) }
+        AlertDialog(
+            onDismissRequest = { showClockPicker = false },
+            containerColor = Color(0xFF13223D),
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text("Chọn ứng dụng Đồng hồ") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (settings.preferredClockPackage.isBlank()) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
+                            .clickable {
+                                onUpdateSettings { it.copy(preferredClockPackage = "") }
+                                showClockPicker = false
+                            }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Tự động (Đồng hồ ColorOS / Android)", color = Color.White, fontSize = 13.sp)
+                        if (settings.preferredClockPackage.isBlank()) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
+                    }
+                    apps.forEach { app ->
+                        val selected = settings.preferredClockPackage == app.packageName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
+                                .clickable {
+                                    onUpdateSettings { it.copy(preferredClockPackage = app.packageName) }
+                                    showClockPicker = false
+                                }
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(app.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text(app.packageName, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp)
+                            }
+                            if (selected) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showClockPicker = false }) { Text("Đóng", color = Color(0xFF7AD7FF)) }
+            }
+        )
     }
 }
 

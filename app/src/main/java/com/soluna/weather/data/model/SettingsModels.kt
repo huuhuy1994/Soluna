@@ -14,17 +14,33 @@ enum class GlassSurfaceMode(val id: String, val label: String) {
     PURE_FLOATING("pure_floating", "Không nền • Chữ nổi 0%")
 }
 
+enum class GlassTintTone(val id: String, val label: String) {
+    NEUTRAL("neutral", "Trung tính"),
+    WARM("warm", "Ấm dịu"),
+    COOL("cool", "Mát lạnh")
+}
+
+enum class ClockFontStyle(val id: String, val label: String) {
+    LIGHT("light", "Thanh mảnh"),
+    MEDIUM("medium", "Hiện đại"),
+    BOLD("bold", "Đậm khối")
+}
+
 enum class WidgetForecastMode(val id: String, val label: String) {
     HOURLY("hourly", "Theo giờ"),
     DAILY("daily", "Theo ngày")
 }
 
 data class WidgetStyleConfig(
-    val glassOpacity: Float = 0.78f,
+    val glassOpacity: Float = 0.74f,
     val blurRadius: Int = 18,
     val cornerRadiusDp: Int = 28,
     val useWallpaperGlass: Boolean = false,
     val glassSurfaceMode: GlassSurfaceMode? = GlassSurfaceMode.SMOKED,
+    val glassTintTone: GlassTintTone? = GlassTintTone.NEUTRAL,
+    val clockFontStyle: ClockFontStyle? = ClockFontStyle.MEDIUM,
+    val showGlassBorder: Boolean = false,
+    val showForecastHeader: Boolean? = true,
     val autoAdaptiveGlass: Boolean = false,
     val forecastMode: WidgetForecastMode? = WidgetForecastMode.HOURLY,
     val use24HourClock: Boolean? = true,
@@ -70,6 +86,7 @@ data class SolunaSettings(
     val statusBarTempEnabled: Boolean = false,
     val liveAtmosphereEnabled: Boolean? = true,
     val windUnitMs: Boolean = false,
+    val preferredClockPackage: String = "",
     val waqiToken: String = "",
     val refreshIntervalMinutes: Int = 30,
     val iconVariant: AppIconVariant = AppIconVariant.DEFAULT,
@@ -97,7 +114,7 @@ data class SolunaSettings(
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 4,
+    val version: Int = 5,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )

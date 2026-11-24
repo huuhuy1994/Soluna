@@ -39,11 +39,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soluna.weather.R
+import com.soluna.weather.data.model.ClockFontStyle
 import com.soluna.weather.data.model.GlassSurfaceMode
+import com.soluna.weather.data.model.GlassTintTone
 import com.soluna.weather.data.model.WidgetForecastMode
 import com.soluna.weather.data.model.WidgetStyleConfig
 import com.soluna.weather.domain.LunarCalendarEngine
@@ -80,24 +85,47 @@ fun WidgetStudioScreen(
     }
 
     val weather = state.weather
-    val tempStr = weather?.let { "${it.currentTemp.roundToInt()}°" } ?: "20°"
+    val tempStr = weather?.let { "${it.currentTemp.roundToInt()}°" } ?: "19°"
     val locName = weather?.location?.name ?: state.settings.currentLocation().name
-    val aqiVal = weather?.airQuality?.usAqi ?: 42
-    val (aqiLabel, aqiColor) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
+    val aqiVal = weather?.airQuality?.usAqi ?: 96
+    val (_, aqiColor) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
     val iconRes = WeatherAnalyzer.weatherCodeToDrawable(weather?.weatherCode ?: 3, weather?.isDay ?: true)
     val wd = if (today.dayOfWeek.value == 7) "CN" else "Th ${today.dayOfWeek.value + 1}"
     val fontScale = style.fontScale.coerceIn(0.85f, 1.20f)
     val forecastMode = style.forecastMode ?: WidgetForecastMode.HOURLY
     val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, weather?.isDay ?: true)
+    val tone = style.glassTintTone ?: GlassTintTone.NEUTRAL
+    val clockFont = style.clockFontStyle ?: ClockFontStyle.MEDIUM
     val isLightSurface = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
     val isPureFloating = effectiveMode == GlassSurfaceMode.PURE_FLOATING
 
+    val clockWeight = when (clockFont) {
+        ClockFontStyle.LIGHT -> FontWeight.Light
+        ClockFontStyle.MEDIUM -> FontWeight.Medium
+        ClockFontStyle.BOLD -> FontWeight.Bold
+    }
+
     val primaryInk = if (isLightSurface) Color(0xFF111827) else Color.White
-    val secondaryInk = if (isLightSurface) Color(0xFF374151) else Color(0xE6F0F8FF)
-    val mutedInk = if (isLightSurface) Color(0xFF4B5563) else Color(0xCCFFFFFF)
-    val rainInk = if (isLightSurface) Color(0xFF0284C7) else Color(0xFFB8EAFF)
-    val pillBg = if (isLightSurface) Color(0x1F111827) else Color(0x470C1628)
-    val dockBg = if (isLightSurface) Color(0x14111827) else Color(0x520A1222)
+    val secondaryInk = if (isLightSurface) Color(0xFF374151) else Color(0xE6F2FAFF)
+    val mutedInk = if (isLightSurface) Color(0xFF6B7280) else Color(0xB3FFFFFF)
+    val rainBrightInk = if (isLightSurface) Color(0xFF0284C7) else Color(0xFF7DD3FC)
+    val rainDimInk = if (isLightSurface) Color(0x7A374151) else Color(0x75FFFFFF)
+
+    val pillBg = when {
+        isPureFloating -> Color.Transparent
+        isLightSurface -> Color(0x14111827)
+        else -> Color(0x26FFFFFF)
+    }
+    val commuteBg = when {
+        isPureFloating -> Color.Transparent
+        isLightSurface -> Color(0x12111827)
+        else -> Color(0x29000000)
+    }
+    val dockBg = when {
+        isPureFloating -> Color.Transparent
+        isLightSurface -> Color(0x10111827)
+        else -> Color(0x2E000000)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -108,13 +136,13 @@ fun WidgetStudioScreen(
     ) {
         item {
             Text(
-                text = "Widget Studio • ColorOS 17",
+                text = "Widget Studio • Không viền ColorOS 17",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Xem trước trực tiếp 3 tầng 5×3 • Chạm khay dự báo để thử Giờ ⇄ Ngày",
+                text = "Kính lỏng không viền • Chạm khay dự báo để thử Giờ | Ngày",
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 12.sp
             )
@@ -144,37 +172,49 @@ fun WidgetStudioScreen(
             }
         }
 
-        // Live Interactive Widget Preview Canvas
+        // Live Borderless Interactive Widget Preview Canvas
         item {
             val previewShape = if (previewTab == 4) RoundedCornerShape(99.dp) else RoundedCornerShape(style.cornerRadiusDp.dp)
             val previewBrush = when (effectiveMode) {
-                GlassSurfaceMode.SMOKED -> Brush.linearGradient(
-                    listOf(
-                        Color(0xFF141E30).copy(alpha = (style.glassOpacity * 0.76f).coerceIn(0.35f, 0.88f)),
-                        Color(0xFF0B111E).copy(alpha = (style.glassOpacity * 0.86f).coerceIn(0.45f, 0.94f))
+                GlassSurfaceMode.SMOKED -> {
+                    val (c1, c2) = when (tone) {
+                        GlassTintTone.NEUTRAL -> Color(0xFF1C1E24) to Color(0xFF0F1116)
+                        GlassTintTone.WARM -> Color(0xFF261E1A) to Color(0xFF16100E)
+                        GlassTintTone.COOL -> Color(0xFF141E30) to Color(0xFF0B111E)
+                    }
+                    Brush.linearGradient(
+                        listOf(
+                            c1.copy(alpha = (style.glassOpacity * 0.70f).coerceIn(0.32f, 0.86f)),
+                            c2.copy(alpha = (style.glassOpacity * 0.82f).coerceIn(0.40f, 0.92f))
+                        )
                     )
-                )
+                }
                 GlassSurfaceMode.ATMOSPHERIC -> Brush.linearGradient(
                     listOf(
                         Color(0xFF1E68BA).copy(alpha = style.glassOpacity),
                         Color(0xFF113880).copy(alpha = style.glassOpacity)
                     )
                 )
-                GlassSurfaceMode.FROSTED_LIGHT -> Brush.linearGradient(
-                    listOf(
-                        Color(0xFFF6FAFF).copy(alpha = (style.glassOpacity * 0.92f).coerceIn(0.65f, 0.95f)),
-                        Color(0xFFE0ECF8).copy(alpha = (style.glassOpacity * 0.86f).coerceIn(0.60f, 0.92f))
+                GlassSurfaceMode.FROSTED_LIGHT -> {
+                    val (c1, c2) = when (tone) {
+                        GlassTintTone.NEUTRAL -> Color(0xFFF8F9FB) to Color(0xFFE8ECF2)
+                        GlassTintTone.WARM -> Color(0xFFFCF8F3) to Color(0xFFF0E8E0)
+                        GlassTintTone.COOL -> Color(0xFFF4FAFF) to Color(0xFFDEECFA)
+                    }
+                    Brush.linearGradient(
+                        listOf(
+                            c1.copy(alpha = (style.glassOpacity * 0.90f).coerceIn(0.62f, 0.94f)),
+                            c2.copy(alpha = (style.glassOpacity * 0.84f).coerceIn(0.58f, 0.90f))
+                        )
                     )
-                )
+                }
                 GlassSurfaceMode.CRYSTAL -> Brush.linearGradient(
                     listOf(
-                        Color(0xFF1C2638).copy(alpha = (style.glassOpacity * 0.44f).coerceIn(0.22f, 0.62f)),
-                        Color(0xFF101624).copy(alpha = (style.glassOpacity * 0.56f).coerceIn(0.28f, 0.72f))
+                        Color(0xFF1E2026).copy(alpha = (style.glassOpacity * 0.40f).coerceIn(0.20f, 0.56f)),
+                        Color(0xFF12141A).copy(alpha = (style.glassOpacity * 0.52f).coerceIn(0.26f, 0.66f))
                     )
                 )
-                GlassSurfaceMode.PURE_FLOATING -> Brush.linearGradient(
-                    listOf(Color.Transparent, Color.Transparent)
-                )
+                GlassSurfaceMode.PURE_FLOATING -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
             }
 
             Box(
@@ -183,10 +223,10 @@ fun WidgetStudioScreen(
                     .clip(RoundedCornerShape(28.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFFD9A679), Color(0xFF7D9CB8), Color(0xFF3E5066))
+                            listOf(Color(0xFFC89268), Color(0xFF7D8FA3), Color(0xFF3E4B59))
                         )
                     )
-                    .padding(14.dp),
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -195,25 +235,20 @@ fun WidgetStudioScreen(
                         .clip(previewShape)
                         .background(previewBrush)
                         .then(
-                            if (!isPureFloating) Modifier.border(
-                                width = 1.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (isLightSurface) 0.9f else 0.72f),
-                                        Color.White.copy(alpha = 0.20f)
-                                    )
-                                ),
+                            if (style.showGlassBorder && !isPureFloating) Modifier.border(
+                                width = 0.8.dp,
+                                color = Color.White.copy(alpha = 0.35f),
                                 shape = previewShape
                             ) else Modifier
                         )
-                        .padding(14.dp)
+                        .padding(13.dp)
                 ) {
                     when (previewTab) {
                         0, 1, 2 -> {
                             val is5x3 = previewTab == 0
                             val hasLowerTiers = previewTab == 0 || previewTab == 1
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // TIER 1: 2-Column Hero
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                // TIER 1: Hero
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,26 +258,26 @@ fun WidgetStudioScreen(
                                         Text(
                                             text = nowTime,
                                             color = primaryInk,
-                                            fontSize = ((if (is5x3) 48f else 44f) * fontScale).sp,
-                                            fontWeight = FontWeight.Medium,
+                                            fontSize = ((if (is5x3) 44f else 40f) * fontScale).sp,
+                                            fontWeight = clockWeight,
                                             letterSpacing = (-1).sp
                                         )
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("$wd, ${today.dayOfMonth}/${today.monthValue}", color = primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text("$wd, ${today.dayOfMonth}/${today.monthValue}", color = primaryInk, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                             if (style.showLunarDate) {
                                                 Spacer(Modifier.width(5.dp))
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(99.dp))
                                                         .background(pillBg)
-                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
                                                     Text(lunar.shortLabel(), color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
                                         Row(
-                                            modifier = Modifier.padding(top = 3.dp),
+                                            modifier = Modifier.padding(top = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Image(
@@ -262,22 +297,22 @@ fun WidgetStudioScreen(
 
                                     Column(horizontalAlignment = Alignment.End) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(38.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(tempStr, color = primaryInk, fontSize = ((if (is5x3) 38f else 35f) * fontScale).sp, fontWeight = FontWeight.Medium)
+                                            Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(36.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(tempStr, color = primaryInk, fontSize = ((if (is5x3) 36f else 33f) * fontScale).sp, fontWeight = FontWeight.Medium)
                                         }
                                         Text(
-                                            text = "${WeatherAnalyzer.weatherCodeToDescription(weather?.weatherCode ?: 3)} · 17°/23°",
+                                            text = "${WeatherAnalyzer.weatherCodeToDescription(weather?.weatherCode ?: 3)} · 18°/23°",
                                             color = primaryInk,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(modifier = Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             if (style.showAqiBadge) {
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(99.dp))
-                                                        .background(if (isLightSurface) Color(0xE6111827) else Color(0x850A101D))
+                                                        .background(if (isPureFloating) Color.Transparent else if (isLightSurface) Color(0xD9111827) else Color(0x47000000))
                                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                                 ) {
                                                     Text("● AQI $aqiVal", color = Color(aqiColor), fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -289,13 +324,13 @@ fun WidgetStudioScreen(
                                                     .background(pillBg)
                                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                                             ) {
-                                                Text("Ẩm ${weather?.humidity ?: 68}%", color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text("Ẩm ${weather?.humidity ?: 64}%", color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
                                 }
 
-                                // TIER 2: Dual 50/50 Commute Pills
+                                // TIER 2: De-boxed Commute with Colored Dots
                                 if (hasLowerTiers && state.settings.isCommuteEnabled() && style.showCommuteBanner) {
                                     val mStr = "%02d:%02d".format(state.settings.morningCommuteHour, state.settings.morningCommuteMinute)
                                     val eStr = "%02d:%02d".format(state.settings.eveningCommuteHour, state.settings.eveningCommuteMinute)
@@ -304,24 +339,42 @@ fun WidgetStudioScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(pillBg)
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                .background(commuteBg)
+                                                .padding(horizontal = 8.dp, vertical = 4.5.dp)
                                         ) {
-                                            Text("Sáng $mStr · 27% Gió lạnh", color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text(
+                                                text = buildAnnotatedString {
+                                                    withStyle(SpanStyle(color = Color(0xFF6EE7B7))) { append("● ") }
+                                                    append("Sáng $mStr · 20%")
+                                                },
+                                                color = primaryInk,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
                                         }
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(pillBg)
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                .background(commuteBg)
+                                                .padding(horizontal = 8.dp, vertical = 4.5.dp)
                                         ) {
-                                            Text("Chiều $eStr · 0% Thuận lợi", color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text(
+                                                text = buildAnnotatedString {
+                                                    withStyle(SpanStyle(color = Color(0xFF6EE7B7))) { append("● ") }
+                                                    append("Chiều $eStr · 2%")
+                                                },
+                                                color = primaryInk,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
                                 }
 
-                                // TIER 3: Unified Glass Dock with Live 1-Tap Hourly ⇄ Daily Toggle!
+                                // TIER 3: Borderless Unified Dock + Segmented Giờ | Ngày
                                 if (hasLowerTiers) {
                                     val count = if (is5x3) 5 else 4
                                     Column(
@@ -333,49 +386,78 @@ fun WidgetStudioScreen(
                                                 val next = if (forecastMode == WidgetForecastMode.HOURLY) WidgetForecastMode.DAILY else WidgetForecastMode.HOURLY
                                                 onUpdateStyle { it.copy(forecastMode = next) }
                                             }
-                                            .padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            .padding(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = if (forecastMode == WidgetForecastMode.HOURLY) "$count giờ tới" else "$count ngày tới",
-                                                color = mutedInk,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(99.dp))
-                                                    .background(pillBg)
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (forecastMode == WidgetForecastMode.HOURLY) "Xem ngày ⇄" else "Xem giờ ⇄",
-                                                    color = primaryInk,
-                                                    fontSize = 9.5.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                        if (style.showForecastHeader != false) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(99.dp))
+                                                        .background(pillBg)
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                ) {
+                                                    val isH = forecastMode == WidgetForecastMode.HOURLY
+                                                    Text(
+                                                        text = buildAnnotatedString {
+                                                            withStyle(SpanStyle(color = if (isH) primaryInk else mutedInk)) { append("Giờ") }
+                                                            withStyle(SpanStyle(color = mutedInk)) { append("  |  ") }
+                                                            withStyle(SpanStyle(color = if (!isH) primaryInk else mutedInk)) { append("Ngày") }
+                                                        },
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
                                             }
                                         }
                                         val demoSlots = if (forecastMode == WidgetForecastMode.HOURLY) {
-                                            listOf("Hiện tại" to "20°", "19h" to "20°", "20h" to "19°", "21h" to "18°", "22h" to "18°").take(count)
+                                            listOf(
+                                                Triple("Hiện tại", "19°", 10),
+                                                Triple("21h", "19°", 35),
+                                                Triple("22h", "18°", 60),
+                                                Triple("23h", "18°", 15),
+                                                Triple("00h", "17°", 5)
+                                            ).take(count)
                                         } else {
-                                            listOf("H.nay" to "17°/23°", "T4" to "16°/22°", "T5" to "18°/25°", "T6" to "19°/26°", "T7" to "17°/24°").take(count)
+                                            listOf(
+                                                Triple("H.nay", "23°/18°", 98),
+                                                Triple("T4", "20°/16°", 31),
+                                                Triple("T5", "23°/14°", 6),
+                                                Triple("T6", "25°/17°", 2),
+                                                Triple("T7", "27°/17°", 2)
+                                            ).take(count)
                                         }
                                         Row(modifier = Modifier.fillMaxWidth()) {
-                                            demoSlots.forEachIndexed { idx, (lbl, tmp) ->
+                                            demoSlots.forEachIndexed { idx, (lbl, tmp, rain) ->
+                                                val rColor = when {
+                                                    rain >= 30 -> rainBrightInk
+                                                    rain >= 15 -> mutedInk
+                                                    else -> rainDimInk
+                                                }
                                                 Column(
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .clip(RoundedCornerShape(12.dp))
                                                         .background(if (idx == 0) pillBg else Color.Transparent)
-                                                        .padding(vertical = 4.dp),
+                                                        .padding(vertical = 3.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
                                                     Text(lbl, color = if (idx == 0) primaryInk else mutedInk, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                                     Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    Text(tmp, color = primaryInk, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                                    Text("0%", color = rainInk, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    if (tmp.contains("/")) {
+                                                        val parts = tmp.split("/")
+                                                        Text(
+                                                            text = buildAnnotatedString {
+                                                                withStyle(SpanStyle(color = primaryInk)) { append(parts[0]) }
+                                                                withStyle(SpanStyle(color = mutedInk, fontSize = 9.5.sp)) { append("/${parts[1]}") }
+                                                            },
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    } else {
+                                                        Text(tmp, color = primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                    Text("$rain%", color = rColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
@@ -387,24 +469,24 @@ fun WidgetStudioScreen(
                         3 -> {
                             Column {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(nowTime, color = primaryInk, fontSize = (24f * fontScale).sp, fontWeight = FontWeight.Medium)
-                                    Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(28.dp))
+                                    Text(nowTime, color = primaryInk, fontSize = (24f * fontScale).sp, fontWeight = clockWeight)
+                                    Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(26.dp))
                                 }
-                                Text(tempStr, color = primaryInk, fontSize = (32f * fontScale).sp, fontWeight = FontWeight.Medium)
+                                Text(tempStr, color = primaryInk, fontSize = (30f * fontScale).sp, fontWeight = FontWeight.Medium)
                                 Text(locName, color = primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text("${lunar.shortLabel()} · AQI $aqiVal", color = secondaryInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                Text("${lunar.shortLabel()} · AQI $aqiVal", color = secondaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         else -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(28.dp))
+                                Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(26.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(tempStr, color = primaryInk, fontSize = (22f * fontScale).sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(lunar.shortLabel(), color = primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text("● AQI $aqiVal · $locName", color = if (isLightSurface) secondaryInk else Color(aqiColor), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("● AQI $aqiVal · $locName", color = if (isLightSurface) secondaryInk else Color(aqiColor), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -413,10 +495,10 @@ fun WidgetStudioScreen(
             }
         }
 
-        // Glass Material & Behavior Controls
+        // Glass Material, Tint Tone, Clock Typography & Borderless Options
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Chất liệu Kính lỏng (5 chế độ)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
                     GlassSurfaceMode.entries.forEach { mode ->
@@ -443,11 +525,53 @@ fun WidgetStudioScreen(
                         }
                     }
 
+                    // Glass Tint Tone (Neutral / Warm / Cool)
+                    Text("Sắc độ kính hòa hình nền", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassTintTone.entries.forEach { t ->
+                            val sel = tone == t
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.14f))
+                                    .clickable { onUpdateStyle { it.copy(glassTintTone = t) } }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(t.label, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    // 3 Clock Font Styles
+                    Text("Kiểu chữ Đồng hồ (ColorOS 17)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ClockFontStyle.entries.forEach { cf ->
+                            val sel = clockFont == cf
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.14f))
+                                    .clickable { onUpdateStyle { it.copy(clockFontStyle = cf) } }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(cf.label, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    StudioToggle("Hiển thị viền kính mảnh ngoài khung (Mặc định tắt)", style.showGlassBorder) { checked ->
+                        onUpdateStyle { it.copy(showGlassBorder = checked) }
+                    }
+
                     StudioToggle("Tự thích ứng Kính Ngày/Đêm (Auto Adaptive)", style.autoAdaptiveGlass) { checked ->
                         onUpdateStyle { it.copy(autoAdaptiveGlass = checked) }
                     }
 
-                    // Forecast Mode Selector (Hourly vs Daily)
+                    // Forecast Mode Selector
                     Text("Khay dự báo mặc định (5×3 & 4×3)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WidgetForecastMode.entries.forEach { fm ->
@@ -466,10 +590,14 @@ fun WidgetStudioScreen(
                         }
                     }
 
+                    StudioToggle("Hiện nút Giờ | Ngày trên khay (chạm khay vẫn đổi)", style.showForecastHeader != false) { checked ->
+                        onUpdateStyle { it.copy(showForecastHeader = checked) }
+                    }
+
                     // Clock 24h / 12h Selector
                     Text("Định dạng đồng hồ trên Widget", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(true to "24 giờ (18:12)", false to "12 giờ (06:12)").forEach { (is24, lbl) ->
+                        listOf(true to "24 giờ (20:13)", false to "12 giờ (08:13)").forEach { (is24, lbl) ->
                             val sel = use24 == is24
                             Box(
                                 modifier = Modifier
@@ -497,7 +625,7 @@ fun WidgetStudioScreen(
                     Slider(
                         value = style.glassOpacity,
                         onValueChange = { v -> onUpdateStyle { it.copy(glassOpacity = v) } },
-                        valueRange = 0.35f..0.95f,
+                        valueRange = 0.30f..0.95f,
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8))
                     )
 

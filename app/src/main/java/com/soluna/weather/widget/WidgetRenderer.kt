@@ -6,18 +6,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.provider.AlarmClock
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.soluna.weather.MainActivity
 import com.soluna.weather.R
+import com.soluna.weather.data.model.ClockFontStyle
+import com.soluna.weather.data.model.CommuteAdvice
 import com.soluna.weather.data.model.GlassSurfaceMode
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.data.model.WidgetForecastMode
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.util.ClockAppHelper
 import com.soluna.weather.util.WallpaperGlassHelper
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -81,12 +87,14 @@ object WidgetRenderer {
         val isDay = snapshot?.isDay ?: true
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
         val isLightSurface = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
+        val isPureFloating = effectiveMode == GlassSurfaceMode.PURE_FLOATING
 
         // Theme-adaptive ink colors
         val primaryInk = if (isLightSurface) Color.parseColor("#111827") else Color.WHITE
-        val secondaryInk = if (isLightSurface) Color.parseColor("#374151") else Color.parseColor("#E6F0F8FF")
-        val mutedInk = if (isLightSurface) Color.parseColor("#4B5563") else Color.parseColor("#CCFFFFFF")
-        val rainInk = if (isLightSurface) Color.parseColor("#0284C7") else Color.parseColor("#B8EAFF")
+        val secondaryInk = if (isLightSurface) Color.parseColor("#374151") else Color.parseColor("#E6F2FAFF")
+        val mutedInk = if (isLightSurface) Color.parseColor("#6B7280") else Color.parseColor("#B3FFFFFF")
+        val rainBrightInk = if (isLightSurface) Color.parseColor("#0284C7") else Color.parseColor("#7DD3FC")
+        val rainDimInk = if (isLightSurface) Color.parseColor("#7A374151") else Color.parseColor("#75FFFFFF")
 
         val (bgW, bgH, isCapsule) = when (size) {
             WidgetSize.SIZE_5X3 -> Triple(920, 540, false)
@@ -100,12 +108,39 @@ object WidgetRenderer {
         )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
-        // Apply 24h / 12h clock format
+        // Configure 3-Font Clock Stack + Reliable Concrete Clock App Launch Intent (all 4 clock widgets!)
         if (size != WidgetSize.SIZE_2X1) {
+            val fontStyle = style.clockFontStyle ?: ClockFontStyle.MEDIUM
             val use24 = style.use24HourClock != false
-            rv.setCharSequence(R.id.tv_clock, "setFormat24Hour", if (use24) "HH:mm" else "hh:mm")
-            rv.setCharSequence(R.id.tv_clock, "setFormat12Hour", if (use24) "HH:mm" else "hh:mm")
-            rv.setTextColor(R.id.tv_clock, primaryInk)
+            val baseClockSp = when (size) {
+                WidgetSize.SIZE_5X3 -> 50f
+                WidgetSize.SIZE_4X3 -> 46f
+                WidgetSize.SIZE_4X2 -> 46f
+                else -> 25f
+            }
+            val fmt = if (use24) "HH:mm" else "hh:mm"
+            val clockIds = listOf(
+                ClockFontStyle.LIGHT to R.id.tv_clock_light,
+                ClockFontStyle.MEDIUM to R.id.tv_clock_medium,
+                ClockFontStyle.BOLD to R.id.tv_clock_bold
+            )
+            clockIds.forEach { (st, viewId) ->
+                val isSelected = st == fontStyle
+                rv.setViewVisibility(viewId, if (isSelected) View.VISIBLE else View.GONE)
+                if (isSelected) {
+                    rv.setCharSequence(viewId, "setFormat24Hour", fmt)
+                    rv.setCharSequence(viewId, "setFormat12Hour", fmt)
+                    rv.setTextColor(viewId, primaryInk)
+                    rv.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, baseClockSp * scale)
+                }
+            }
+
+            // Concrete Clock App PendingIntent (fixes ColorOS ignoring implicit ACTION_SHOW_ALARMS)
+            val clockLaunchIntent = ClockAppHelper.buildClockLaunchIntent(context, settings.preferredClockPackage)
+            val clockPi = PendingIntent.getActivity(
+                context, 201, clockLaunchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            rv.setOnClickPendingIntent(R.id.zone_clock, clockPi)
         }
 
         val tempText = snapshot?.let { "${it.currentTemp.roundToInt()}°" } ?: "--°"
@@ -113,11 +148,11 @@ object WidgetRenderer {
         val desc = WeatherAnalyzer.weatherCodeToDescription(code)
         val iconRes = WeatherAnalyzer.weatherCodeToDrawable(code, isDay)
         val aqiVal = snapshot?.airQuality?.usAqi ?: 42
-        val (aqiLabel, aqiColorLong) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
+        val (_, aqiColorLong) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
         val aqiColorInt = aqiColorLong.toInt()
 
         val isSpecialLunar = lunar.isSpecialDay() || upcomingEvent != null
-        val lunarText = when {
+        val lunarRaw = when {
             upcomingEvent != null && upcomingEvent.daysRemaining == 0 -> upcomingEvent.event.title
             upcomingEvent != null && upcomingEvent.daysRemaining <= upcomingEvent.event.remindDaysBefore ->
                 "Còn ${upcomingEvent.daysRemaining}n · ${upcomingEvent.event.title}"
@@ -126,6 +161,11 @@ object WidgetRenderer {
             lunar.day == 15 -> "Rằm · ${lunar.shortLabel()}"
             else -> lunar.shortLabel()
         }
+        val lunarStyled: CharSequence = if (isSpecialLunar) {
+            SpannableString("● $lunarRaw").apply {
+                setSpan(ForegroundColorSpan(Color.parseColor("#FFD86B")), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else lunarRaw
 
         val weekday = when (today.dayOfWeek.value) {
             1 -> "Th 2"; 2 -> "Th 3"; 3 -> "Th 4"; 4 -> "Th 5"; 5 -> "Th 6"; 6 -> "Th 7"; else -> "CN"
@@ -141,28 +181,21 @@ object WidgetRenderer {
 
         when (size) {
             WidgetSize.SIZE_4X2, WidgetSize.SIZE_4X3, WidgetSize.SIZE_5X3 -> {
-                val baseClockSp = when (size) {
-                    WidgetSize.SIZE_5X3 -> 58f
-                    WidgetSize.SIZE_4X3 -> 52f
-                    else -> 50f
-                }
                 val baseTempSp = when (size) {
-                    WidgetSize.SIZE_5X3 -> 46f
-                    WidgetSize.SIZE_4X3 -> 40f
-                    else -> 40f
+                    WidgetSize.SIZE_5X3 -> 42f
+                    else -> 38f
                 }
-                rv.setTextViewTextSize(R.id.tv_clock, TypedValue.COMPLEX_UNIT_SP, baseClockSp * scale)
                 rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, baseTempSp * scale)
 
-                // Gregorian Date & Lunar Badge inline
                 rv.setTextViewText(R.id.tv_gregorian_date, gregDate)
                 rv.setTextColor(R.id.tv_gregorian_date, primaryInk)
 
-                rv.setTextViewText(R.id.tv_lunar_badge, lunarText)
+                rv.setTextViewText(R.id.tv_lunar_badge, lunarStyled)
                 rv.setViewVisibility(R.id.tv_lunar_badge, if (style.showLunarDate) View.VISIBLE else View.GONE)
                 rv.setInt(
                     R.id.tv_lunar_badge, "setBackgroundResource",
                     when {
+                        isPureFloating -> R.drawable.bg_transparent_pill
                         isSpecialLunar && !isLightSurface -> R.drawable.bg_lunar_pill_gold
                         isLightSurface -> R.drawable.bg_lunar_pill_light
                         else -> R.drawable.bg_lunar_pill
@@ -170,7 +203,6 @@ object WidgetRenderer {
                 )
                 rv.setTextColor(R.id.tv_lunar_badge, primaryInk)
 
-                // Location + Yesterday short arrow (zero emoji, monochrome pin)
                 rv.setImageViewResource(R.id.iv_pin_icon, if (isLightSurface) R.drawable.ic_pin_mono_dark else R.drawable.ic_pin_mono)
                 val locLine = when {
                     transientStatus != null -> "$locName · $transientStatus"
@@ -183,17 +215,22 @@ object WidgetRenderer {
                 rv.setTextViewText(R.id.tv_location, locLine)
                 rv.setTextColor(R.id.tv_location, secondaryInk)
 
-                // Condition + Hi/Lo
                 val condHiLo = if (snapshot != null) {
                     "$desc · ${snapshot.tempMinToday.roundToInt()}°/${snapshot.tempMaxToday.roundToInt()}°"
                 } else desc
                 rv.setTextViewText(R.id.tv_condition_hilo, condHiLo)
                 rv.setTextColor(R.id.tv_condition_hilo, primaryInk)
 
-                // AQI Pill + Smart Secondary Pill (Nồm / UV / Ẩm)
                 rv.setTextViewText(R.id.tv_aqi_badge, "● AQI $aqiVal")
                 rv.setTextColor(R.id.tv_aqi_badge, aqiColorInt)
-                rv.setInt(R.id.tv_aqi_badge, "setBackgroundResource", if (isLightSurface) R.drawable.bg_aqi_pill_light else R.drawable.bg_aqi_pill)
+                rv.setInt(
+                    R.id.tv_aqi_badge, "setBackgroundResource",
+                    when {
+                        isPureFloating -> R.drawable.bg_transparent_pill
+                        isLightSurface -> R.drawable.bg_aqi_pill_light
+                        else -> R.drawable.bg_aqi_pill
+                    }
+                )
                 rv.setViewVisibility(R.id.tv_aqi_badge, if (style.showAqiBadge) View.VISIBLE else View.GONE)
 
                 val secondaryPillText = if (snapshot != null) {
@@ -206,18 +243,19 @@ object WidgetRenderer {
                 } else "Ẩm --%"
                 rv.setTextViewText(R.id.tv_secondary_pill, secondaryPillText)
                 rv.setTextColor(R.id.tv_secondary_pill, primaryInk)
-                rv.setInt(R.id.tv_secondary_pill, "setBackgroundResource", if (isLightSurface) R.drawable.bg_meta_pill_light else R.drawable.bg_meta_pill)
+                rv.setInt(
+                    R.id.tv_secondary_pill, "setBackgroundResource",
+                    when {
+                        isPureFloating -> R.drawable.bg_transparent_pill
+                        isLightSurface -> R.drawable.bg_meta_pill_light
+                        else -> R.drawable.bg_meta_pill
+                    }
+                )
 
-                // Refresh button theme
+                // Borderless minimal refresh icon (no circle)
                 rv.setImageViewResource(R.id.btn_refresh, if (isLightSurface) R.drawable.ic_refresh_widget_dark else R.drawable.ic_refresh_widget)
-                rv.setInt(R.id.btn_refresh, "setBackgroundResource", if (isLightSurface) R.drawable.bg_refresh_circle_light else R.drawable.bg_refresh_circle)
 
                 // Tap Zones
-                val clockIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                rv.setOnClickPendingIntent(
-                    R.id.tv_clock,
-                    PendingIntent.getActivity(context, 101, clockIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                )
                 rv.setOnClickPendingIntent(R.id.zone_lunar, createOpenAppPendingIntent(context, 1, 102))
 
                 val cycleIntent = Intent(context, providerClass).apply { action = ACTION_CYCLE_LOCATION }
@@ -238,50 +276,57 @@ object WidgetRenderer {
 
                     if (showCommute && snapshot != null) {
                         val commutes = WeatherAnalyzer.buildCommuteAdvices(snapshot, settings)
-                        val morning = commutes.getOrNull(0)
-                        val evening = commutes.getOrNull(1)
-                        val pillBg = if (isLightSurface) R.drawable.bg_commute_pill_light else R.drawable.bg_commute_pill
-
+                        val pillBg = when {
+                            isPureFloating -> R.drawable.bg_transparent_pill
+                            isLightSurface -> R.drawable.bg_commute_pill_light
+                            else -> R.drawable.bg_commute_pill
+                        }
                         rv.setInt(R.id.tv_commute_morning, "setBackgroundResource", pillBg)
                         rv.setInt(R.id.tv_commute_evening, "setBackgroundResource", pillBg)
                         rv.setTextColor(R.id.tv_commute_morning, primaryInk)
                         rv.setTextColor(R.id.tv_commute_evening, primaryInk)
 
-                        if (morning != null) {
-                            rv.setTextViewText(R.id.tv_commute_morning, "${morning.slotLabel} · ${morning.rainProbability}% ${morning.badge}")
-                        }
-                        if (evening != null) {
-                            rv.setTextViewText(R.id.tv_commute_evening, "${evening.slotLabel} · ${evening.rainProbability}% ${evening.badge}")
-                        }
+                        commutes.getOrNull(0)?.let { rv.setTextViewText(R.id.tv_commute_morning, formatCommuteSpannable(it)) }
+                        commutes.getOrNull(1)?.let { rv.setTextViewText(R.id.tv_commute_evening, formatCommuteSpannable(it)) }
                         rv.setOnClickPendingIntent(R.id.zone_commute_row, openWeatherPi)
                     }
 
-                    // Unified Glass Dock (Hourly ⇄ Daily 1-Tap Toggle)
+                    // Unified Borderless Glass Dock (Hourly ⇄ Daily 1-Tap Segmented Switch)
                     val forecastMode = style.forecastMode ?: WidgetForecastMode.HOURLY
                     val slotCount = if (size == WidgetSize.SIZE_5X3) 5 else 4
                     rv.setInt(
                         R.id.zone_forecast_dock, "setBackgroundResource",
-                        if (isLightSurface) R.drawable.bg_unified_dock_light else R.drawable.bg_unified_dock
+                        when {
+                            isPureFloating -> R.drawable.bg_transparent_pill
+                            isLightSurface -> R.drawable.bg_unified_dock_light
+                            else -> R.drawable.bg_unified_dock
+                        }
                     )
                     rv.setInt(
                         R.id.slot_h1, "setBackgroundResource",
-                        if (isLightSurface) R.drawable.bg_active_slot_pill_light else R.drawable.bg_active_slot_pill
+                        when {
+                            isPureFloating -> R.drawable.bg_transparent_pill
+                            isLightSurface -> R.drawable.bg_active_slot_pill_light
+                            else -> R.drawable.bg_active_slot_pill
+                        }
                     )
-                    rv.setInt(
-                        R.id.btn_toggle_forecast, "setBackgroundResource",
-                        if (isLightSurface) R.drawable.bg_forecast_toggle_pill_light else R.drawable.bg_forecast_toggle_pill
-                    )
-                    rv.setTextColor(R.id.tv_forecast_title, mutedInk)
-                    rv.setTextColor(R.id.btn_toggle_forecast, primaryInk)
 
-                    rv.setTextViewText(
-                        R.id.tv_forecast_title,
-                        if (forecastMode == WidgetForecastMode.HOURLY) "$slotCount giờ tới" else "$slotCount ngày tới"
-                    )
-                    rv.setTextViewText(
-                        R.id.btn_toggle_forecast,
-                        if (forecastMode == WidgetForecastMode.HOURLY) "Xem ngày ⇄" else "Xem giờ ⇄"
-                    )
+                    val showHeader = style.showForecastHeader != false
+                    rv.setViewVisibility(R.id.zone_dock_header, if (showHeader) View.VISIBLE else View.GONE)
+                    if (showHeader) {
+                        rv.setInt(
+                            R.id.btn_toggle_forecast, "setBackgroundResource",
+                            when {
+                                isPureFloating -> R.drawable.bg_transparent_pill
+                                isLightSurface -> R.drawable.bg_forecast_toggle_pill_light
+                                else -> R.drawable.bg_forecast_toggle_pill
+                            }
+                        )
+                        rv.setTextViewText(
+                            R.id.btn_toggle_forecast,
+                            formatSegmentedToggle(forecastMode == WidgetForecastMode.HOURLY, primaryInk, mutedInk)
+                        )
+                    }
 
                     val toggleIntent = Intent(context, providerClass).apply { action = ACTION_TOGGLE_FORECAST_MODE }
                     val togglePi = PendingIntent.getBroadcast(
@@ -308,10 +353,11 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, if (idx == 0) "Hiện tại" else shortHour)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay))
+                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 13.5f)
                                     rv.setTextViewText(pair.first, "${item.temperature.roundToInt()}°")
                                     rv.setTextColor(pair.first, primaryInk)
                                     rv.setTextViewText(pair.second, "${item.rainProbability}%")
-                                    rv.setTextColor(pair.second, rainInk)
+                                    rv.setTextColor(pair.second, smartRainColor(item.rainProbability, rainBrightInk, rainDimInk, mutedInk))
                                 }
                             }
                         } else {
@@ -323,10 +369,13 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, shortDay)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true))
-                                    rv.setTextViewText(pair.first, "${d.tempMin.roundToInt()}°/${d.tempMax.roundToInt()}°")
-                                    rv.setTextColor(pair.first, primaryInk)
+                                    rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                                    rv.setTextViewText(
+                                        pair.first,
+                                        formatDailyHiLoSpannable(d.tempMax.roundToInt(), d.tempMin.roundToInt(), primaryInk, mutedInk)
+                                    )
                                     rv.setTextViewText(pair.second, "${d.rainProbabilityMax}%")
-                                    rv.setTextColor(pair.second, rainInk)
+                                    rv.setTextColor(pair.second, smartRainColor(d.rainProbabilityMax, rainBrightInk, rainDimInk, mutedInk))
                                 }
                             }
                         }
@@ -335,8 +384,7 @@ object WidgetRenderer {
             }
 
             WidgetSize.SIZE_2X2 -> {
-                rv.setTextViewTextSize(R.id.tv_clock, TypedValue.COMPLEX_UNIT_SP, 26f * scale)
-                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 34f * scale)
+                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 32f * scale)
                 rv.setTextViewText(R.id.tv_location, locName)
                 rv.setTextColor(R.id.tv_location, primaryInk)
                 rv.setTextViewText(R.id.tv_lunar_badge, "${lunar.shortLabel()} · AQI $aqiVal")
@@ -344,8 +392,8 @@ object WidgetRenderer {
             }
 
             WidgetSize.SIZE_2X1 -> {
-                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 24f * scale)
-                rv.setTextViewText(R.id.tv_lunar_badge, lunarText)
+                rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 23f * scale)
+                rv.setTextViewText(R.id.tv_lunar_badge, lunarStyled)
                 rv.setTextColor(R.id.tv_lunar_badge, primaryInk)
                 rv.setTextViewText(R.id.tv_aqi_badge, "● AQI $aqiVal · $locName")
                 rv.setTextColor(R.id.tv_aqi_badge, if (aqiVal > 50 && !isLightSurface) aqiColorInt else secondaryInk)
@@ -353,6 +401,47 @@ object WidgetRenderer {
         }
 
         return rv
+    }
+
+    private fun smartRainColor(prob: Int, bright: Int, dim: Int, mid: Int): Int = when {
+        prob >= 30 -> bright
+        prob >= 15 -> mid
+        else -> dim
+    }
+
+    private fun formatDailyHiLoSpannable(hi: Int, lo: Int, hiColor: Int, loColor: Int): CharSequence {
+        val hiStr = "${hi}°"
+        val loStr = "/${lo}°"
+        return SpannableString("$hiStr$loStr").apply {
+            setSpan(ForegroundColorSpan(hiColor), 0, hiStr.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(loColor), hiStr.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.84f), hiStr.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun formatCommuteSpannable(advice: CommuteAdvice): CharSequence {
+        val dotColor = when {
+            advice.rainProbability >= 55 -> Color.parseColor("#67CEFF")
+            advice.rainProbability >= 35 -> Color.parseColor("#FDBA74")
+            advice.isWarning -> Color.parseColor("#FDE047")
+            else -> Color.parseColor("#6EE7B7")
+        }
+        val suffix = if (advice.isWarning) " ${advice.badge}" else ""
+        val text = "● ${advice.slotLabel} · ${advice.rainProbability}%$suffix"
+        return SpannableString(text).apply {
+            setSpan(ForegroundColorSpan(dotColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun formatSegmentedToggle(isHourly: Boolean, activeColor: Int, mutedColor: Int): CharSequence {
+        val text = "Giờ  |  Ngày"
+        return SpannableString(text).apply {
+            val hColor = if (isHourly) activeColor else mutedColor
+            val dColor = if (!isHourly) activeColor else mutedColor
+            setSpan(ForegroundColorSpan(hColor), 0, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(mutedColor), 4, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(dColor), 8, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     private fun createOpenAppPendingIntent(context: Context, tabIndex: Int, reqCode: Int): PendingIntent {

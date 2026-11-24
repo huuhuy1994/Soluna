@@ -18,23 +18,24 @@ import androidx.compose.ui.unit.dp
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 26.dp,
-    fillAlpha: Float = 0.18f,
+    fillAlpha: Float = 0.16f,
     contentPadding: Dp = 16.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val fillBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = (fillAlpha + 0.08f).coerceAtMost(0.45f)),
+            Color.White.copy(alpha = (fillAlpha + 0.06f).coerceAtMost(0.36f)),
             Color.White.copy(alpha = fillAlpha),
             Color.White.copy(alpha = (fillAlpha - 0.05f).coerceAtLeast(0.06f))
         )
     )
-    val rimBorderBrush = Brush.verticalGradient(
+    // Ultra-subtle optical light diffusion instead of hard white outline
+    val softSheenBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.58f),
-            Color.White.copy(alpha = 0.16f),
-            Color.White.copy(alpha = 0.08f)
+            Color.White.copy(alpha = 0.24f),
+            Color.White.copy(alpha = 0.06f),
+            Color.Transparent
         )
     )
 
@@ -42,7 +43,7 @@ fun LiquidGlassCard(
         modifier = modifier
             .clip(shape)
             .background(fillBrush)
-            .border(width = 1.dp, brush = rimBorderBrush, shape = shape)
+            .border(width = 0.75.dp, brush = softSheenBrush, shape = shape)
             .padding(contentPadding),
         content = content
     )
