@@ -26,10 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import com.soluna.weather.ui.SolunaViewModel
 import com.soluna.weather.ui.components.FloatingGlassDock
@@ -39,13 +41,13 @@ import com.soluna.weather.ui.screens.SettingsScreen
 import com.soluna.weather.ui.screens.WeatherScreen
 import com.soluna.weather.ui.screens.WidgetStudioScreen
 import com.soluna.weather.ui.theme.SolunaTheme
-import com.soluna.weather.ui.theme.dynamicSkyBrush
+import com.soluna.weather.ui.theme.dynamicSkyColors
 import com.soluna.weather.widget.WidgetRenderer
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SolunaViewModel by viewModels()
-    private var initialTabFromIntent by mutableIntStateOf(0)
+    private var tabRequest by mutableStateOf(0 to 0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +56,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SolunaTheme {
-                SolunaRoot(viewModel = viewModel, requestedTab = initialTabFromIntent)
+                SolunaRoot(viewModel = viewModel, tabRequest = tabRequest)
             }
         }
     }
@@ -65,19 +67,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntentAction(intent: Intent?) {
+        val nextNonce = tabRequest.second + 1
         when (intent?.action) {
             "com.soluna.weather.ACTION_SHORTCUT_REFRESH" -> {
-                initialTabFromIntent = 0
+                tabRequest = 0 to nextNonce
                 viewModel.refreshWeather(force = true)
             }
             "com.soluna.weather.ACTION_SHORTCUT_LUNAR" -> {
-                initialTabFromIntent = 1
+                tabRequest = 1 to nextNonce
             }
             "com.soluna.weather.ACTION_SHORTCUT_STUDIO" -> {
-                initialTabFromIntent = 2
+                tabRequest = 2 to nextNonce
             }
             else -> {
-                initialTabFromIntent = intent?.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0) ?: 0
+                val tab = intent?.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0) ?: 0
+                tabRequest = tab to nextNonce
             }
         }
     }
@@ -86,14 +90,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SolunaRoot(
     viewModel: SolunaViewModel,
-    requestedTab: Int
+    tabRequest: Pair<Int, Int>
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
-    var activeTab by rememberSaveable { mutableIntStateOf(requestedTab) }
+    var activeTab by rememberSaveable { mutableIntStateOf(tabRequest.first) }
 
-    LaunchedEffect(requestedTab) {
-        activeTab = requestedTab
+    LaunchedEffect(tabRequest) {
+        activeTab = tabRequest.first
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -143,14 +147,14 @@ private fun SolunaRoot(
 
     val wCode = state.weather?.weatherCode ?: 1
     val wIsDay = state.weather?.isDay ?: true
-    val skyBrush = dynamicSkyBrush(weatherCode = wCode, isDay = wIsDay)
+    val skyColors = dynamicSkyColors(weatherCode = wCode, isDay = wIsDay)
+    val skyBrush = Brush.verticalGradient(skyColors)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(skyBrush)
     ) {
-        // Subtle Real-Time Atmospheric Particles Canvas
         LiveAtmosphericCanvas(
             weatherCode = wCode,
             isDay = wIsDay,
@@ -158,19 +162,19 @@ private fun SolunaRoot(
             enabled = state.settings.isLiveAtmosphereEnabled()
         )
 
-        // Fluid Horizontal Slide + Fade Tab Transitions
         AnimatedContent(
             targetState = activeTab,
             transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(tween(260)) { it / 6 * direction } + fadeIn(tween(240)))
-                    .togetherWith(slideOutHorizontally(tween(220)) { -it / 6 * direction } + fadeOut(tween(180)))
+                (slideInHorizontally(tween(240)) { it / 6 * direction } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(200)) { -it / 6 * direction } + fadeOut(tween(160)))
             },
             label = "solunaTabTransition"
         ) { tab ->
             when (tab) {
                 0 -> WeatherScreen(
                     state = state,
+                    skyTopColor = skyColors.first(),
                     onRefresh = { viewModel.refreshWeather(force = true) },
                     onPrefetchAllLocations = viewModel::prefetchAllLocations,
                     onSearchCities = viewModel::searchCities,
@@ -190,7 +194,7 @@ private fun SolunaRoot(
                 )
 
                 1 -> LunarCalendarScreen(
-                    events = state.settings.lunarEvents,
+                    events = state.settings.safeLunarEvents(),
                     onAddEvent = viewModel::addLunarEvent,
                     onEditEvent = viewModel::updateLunarEvent,
                     onDeleteEvent = viewModel::deleteLunarEvent
@@ -205,6 +209,7 @@ private fun SolunaRoot(
                 else -> SettingsScreen(
                     settings = state.settings,
                     onUpdateSettings = viewModel::updateSettings,
+                    onRefreshWeather = { viewModel.refreshWeather(force = true) },
                     onSwitchIcon = viewModel::switchAppIcon,
                     onRequestLocationPerm = {
                         locationPermLauncher.launch(
@@ -228,6 +233,7 @@ private fun SolunaRoot(
         FloatingGlassDock(
             selectedIndex = activeTab,
             onSelect = { activeTab = it },
+            skyBottomColor = skyColors.last(),
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }

@@ -77,11 +77,11 @@ object NotificationHelper {
         if (storage.getLastMorningBriefDate() == todayIso) return
 
         val nowMin = now.hour * 60 + now.minute
-        val targetMin = settings.morningBriefHour * 60 + settings.morningBriefMinute
+        val targetMin = settings.safeBriefHour() * 60 + settings.safeBriefMinute()
         if (nowMin < targetMin || nowMin > targetMin + 180) return
 
         val lunar = LunarCalendarEngine.convertSolarToLunar(LocalDate.now())
-        val upcoming = LunarCalendarEngine.findUpcomingLunarEvents(LocalDate.now(), settings.lunarEvents, 3).firstOrNull()
+        val upcoming = LunarCalendarEngine.findUpcomingLunarEvents(LocalDate.now(), settings.safeLunarEvents(), 3).firstOrNull()
         val maxRainToday = snapshot.daily7d.firstOrNull()?.rainProbabilityMax ?: 0
         val (aqiLabel, _) = WeatherAnalyzer.aqiLabelAndColor(snapshot.airQuality.usAqi)
         val diff = WeatherAnalyzer.yesterdayShortArrow(snapshot.currentTemp, snapshot.yesterdaySameHourTemp)

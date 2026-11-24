@@ -1,6 +1,8 @@
 package com.soluna.weather.worker
 
+import android.content.ComponentName
 import android.content.Context
+import android.service.quicksettings.TileService
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.soluna.weather.data.repository.WeatherRepository
+import com.soluna.weather.tile.SolunaQsTileService
 import com.soluna.weather.widget.WidgetRenderer
 import java.util.concurrent.TimeUnit
 
@@ -28,6 +31,12 @@ class WeatherSyncWorker(
         val snapshot = result.getOrNull() ?: repo.getSmartCachedWeather()
 
         WidgetRenderer.updateAllWidgets(applicationContext, snapshot, settings)
+        runCatching {
+            TileService.requestListeningState(
+                applicationContext,
+                ComponentName(applicationContext, SolunaQsTileService::class.java)
+            )
+        }
 
         if (snapshot != null) {
             NotificationHelper.evaluateMorningBrief(applicationContext, snapshot, settings, repo.storage)

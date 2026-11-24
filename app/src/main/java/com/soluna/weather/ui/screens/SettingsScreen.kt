@@ -1,9 +1,9 @@
 package com.soluna.weather.ui.screens
 
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -30,7 +31,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +46,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.soluna.weather.R
 import com.soluna.weather.data.model.AppIconVariant
 import com.soluna.weather.data.model.SolunaSettings
@@ -56,6 +62,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: SolunaSettings,
     onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
+    onRefreshWeather: () -> Unit,
     onSwitchIcon: (AppIconVariant) -> Unit,
     onRequestLocationPerm: () -> Unit,
     onRequestNotificationPerm: () -> Unit,
@@ -63,9 +70,22 @@ fun SettingsScreen(
     onImportBackup: () -> Unit
 ) {
     val context = LocalContext.current
-    var waqiInput by remember(settings.waqiToken) { mutableStateOf(settings.waqiToken) }
-    val checklist = ColorOsPermissionHelper.getChecklist(context)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var waqiInput by remember(settings.waqiToken) { mutableStateOf(settings.safeWaqiToken()) }
+    var resumeTrigger by remember { mutableIntStateOf(0) }
     var showClockPicker by remember { mutableStateOf(false) }
+    var expandAlertThresholds by remember { mutableStateOf(false) }
+    var expandWaqiBox by remember { mutableStateOf(settings.safeWaqiToken().isNotBlank()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTrigger++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val checklist = remember(resumeTrigger) { ColorOsPermissionHelper.getChecklist(context) }
 
     fun openTimePicker(initHour: Int, initMinute: Int, onPicked: (Int, Int) -> Unit) {
         TimePickerDialog(
@@ -81,55 +101,33 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 124.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = "Cài đặt & Tối ưu ColorOS",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Chỉnh tay giờ ra đường, bản tin sáng, hiệu ứng bầu trời và biểu tượng Soluna",
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = 12.sp
-            )
+            Text("Cài đặt Soluna", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("Gọn gàng, tiết kiệm pin và tối ưu chạy nền trên ColorOS 17", color = Color.White.copy(alpha = 0.74f), fontSize = 12.sp)
         }
 
-        // Commute Toggle + Manual Times + Quiet Hours + Refresh Frequency
         item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Lịch trình & Tiết kiệm pin", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Lịch trình & Thông báo", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
                     SettingSwitch(
-                        title = "Bật dự báo Khung giờ ra đường",
-                        subtitle = "Hiển thị 2 mốc Sáng/Chiều trên Trang chủ và Tầng 2 Widget (5×3, 4×3)",
+                        title = "Khung giờ ra đường",
+                        subtitle = "Hiển thị Sáng/Chiều trên Trang chủ & Widget",
                         checked = settings.isCommuteEnabled()
                     ) { c -> onUpdateSettings { it.copy(commuteEnabled = c) } }
 
                     if (settings.isCommuteEnabled()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TimeSlotChip(
-                                label = "Ra đường Sáng",
-                                timeText = "%02d:%02d".format(settings.morningCommuteHour, settings.morningCommuteMinute),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TimeSlotChip("Sáng", "%02d:%02d".format(settings.morningCommuteHour, settings.morningCommuteMinute), Modifier.weight(1f)) {
                                 openTimePicker(settings.morningCommuteHour, settings.morningCommuteMinute) { h, m ->
                                     onUpdateSettings { it.copy(morningCommuteHour = h, morningCommuteMinute = m) }
                                 }
                             }
-
-                            TimeSlotChip(
-                                label = "Ra đường Chiều",
-                                timeText = "%02d:%02d".format(settings.eveningCommuteHour, settings.eveningCommuteMinute),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                            TimeSlotChip("Chiều", "%02d:%02d".format(settings.eveningCommuteHour, settings.eveningCommuteMinute), Modifier.weight(1f)) {
                                 openTimePicker(settings.eveningCommuteHour, settings.eveningCommuteMinute) { h, m ->
                                     onUpdateSettings { it.copy(eveningCommuteHour = h, eveningCommuteMinute = m) }
                                 }
@@ -137,32 +135,20 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Quiet Hours
                     SettingSwitch(
-                        title = "Chế độ ngủ đêm (${"%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute)} – ${"%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute)})",
-                        subtitle = "Tạm dừng đồng bộ mạng trong khung giờ ngủ để tiết kiệm pin",
+                        title = "Chế độ ngủ đêm",
+                        subtitle = "Tạm dừng đồng bộ mạng từ ${"%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute)} đến ${"%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute)}",
                         checked = settings.quietHoursEnabled
                     ) { c -> onUpdateSettings { it.copy(quietHoursEnabled = c) } }
 
                     if (settings.quietHoursEnabled) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TimeSlotChip(
-                                label = "Bắt đầu ngủ",
-                                timeText = "%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TimeSlotChip("Bắt đầu", "%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute), Modifier.weight(1f)) {
                                 openTimePicker(settings.quietStartHour, settings.quietStartMinute) { h, m ->
                                     onUpdateSettings { it.copy(quietStartHour = h, quietStartMinute = m) }
                                 }
                             }
-                            TimeSlotChip(
-                                label = "Kết thúc ngủ",
-                                timeText = "%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                            TimeSlotChip("Kết thúc", "%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute), Modifier.weight(1f)) {
                                 openTimePicker(settings.quietEndHour, settings.quietEndMinute) { h, m ->
                                     onUpdateSettings { it.copy(quietEndHour = h, quietEndMinute = m) }
                                 }
@@ -170,125 +156,152 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Refresh Interval
-                    Text("Tần suất tự động cập nhật nền", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    val intervals = listOf(15 to "15p", 30 to "30p", 60 to "1h", 120 to "2h", 180 to "3h")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        intervals.forEach { (mins, lbl) ->
-                            val selected = settings.refreshIntervalMinutes == mins
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(if (selected) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.14f))
-                                    .clickable { onUpdateSettings { it.copy(refreshIntervalMinutes = mins) } }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = lbl,
-                                    color = if (selected) Color(0xFF0A1931) else Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Morning Brief + Alerts + Display Units & Atmosphere
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Thông báo & Hiển thị", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-                    // Morning Brief Daily Summary
                     SettingSwitch(
                         title = "Tóm tắt sáng sớm (Morning Brief)",
-                        subtitle = "Gửi 1 bản tin gọn gồm nhiệt độ, mưa, AQI & Mùng 1/Rằm/sự kiện âm lịch",
+                        subtitle = "Gửi 1 bản tin gọn lúc ${"%02d:%02d".format(settings.safeBriefHour(), settings.safeBriefMinute())}",
                         checked = settings.morningBriefEnabled
                     ) { c -> onUpdateSettings { it.copy(morningBriefEnabled = c) } }
 
                     if (settings.morningBriefEnabled) {
-                        TimeSlotChip(
-                            label = "Giờ gửi bản tin sáng mỗi ngày",
-                            timeText = "%02d:%02d".format(settings.morningBriefHour, settings.morningBriefMinute),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            openTimePicker(settings.morningBriefHour, settings.morningBriefMinute) { h, m ->
+                        TimeSlotChip("Giờ gửi bản tin sáng", "%02d:%02d".format(settings.safeBriefHour(), settings.safeBriefMinute()), Modifier.fillMaxWidth()) {
+                            openTimePicker(settings.safeBriefHour(), settings.safeBriefMinute()) { h, m ->
                                 onUpdateSettings { it.copy(morningBriefHour = h, morningBriefMinute = m) }
                             }
                         }
                     }
 
                     SettingSwitch(
-                        title = "Cảnh báo mưa to, trở lạnh & AQI xấu sớm",
-                        subtitle = "Thông báo cô đọng 1–2 dòng tối ưu cho màn hình khóa & đồng hồ",
+                        title = "Cảnh báo mưa, trở lạnh & AQI xấu",
+                        subtitle = "Nhắc sớm 1–2 dòng tối ưu cho màn hình khóa & đồng hồ",
                         checked = settings.earlyRainAqiAlerts
                     ) { c -> onUpdateSettings { it.copy(earlyRainAqiAlerts = c) } }
 
                     if (settings.earlyRainAqiAlerts) {
-                        val rainVal = (settings.rainAlertThreshold.takeIf { it > 0 } ?: 65)
-                        val aqiVal = (settings.aqiAlertThreshold.takeIf { it > 0 } ?: 150)
-                        val coldVal = (settings.coldDropThreshold.takeIf { it > 0 } ?: 5)
-
-                        Text("Ngưỡng báo sắp mưa: $rainVal%", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
-                        Slider(
-                            value = rainVal.toFloat(),
-                            onValueChange = { v -> onUpdateSettings { it.copy(rainAlertThreshold = (v / 5f).roundToInt() * 5) } },
-                            valueRange = 30f..90f,
-                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8))
+                        Text(
+                            text = if (expandAlertThresholds) "Thu gọn ngưỡng cảnh báo ▴" else "Tùy chỉnh ngưỡng cảnh báo ▾",
+                            color = Color(0xFF7AD7FF),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { expandAlertThresholds = !expandAlertThresholds }
                         )
-
-                        Text("Ngưỡng báo AQI xấu: $aqiVal", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
-                        Slider(
-                            value = aqiVal.toFloat(),
-                            onValueChange = { v -> onUpdateSettings { it.copy(aqiAlertThreshold = (v / 10f).roundToInt() * 10) } },
-                            valueRange = 100f..250f,
-                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFFDBA74))
-                        )
-
-                        Text("Ngưỡng báo trở lạnh so với hôm qua: giảm ≥ ${coldVal}°C", color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp)
-                        Slider(
-                            value = coldVal.toFloat(),
-                            onValueChange = { v -> onUpdateSettings { it.copy(coldDropThreshold = v.roundToInt()) } },
-                            valueRange = 3f..10f,
-                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF9BDFFF))
-                        )
+                        AnimatedVisibility(visible = expandAlertThresholds) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val rainVal = settings.rainAlertThreshold.takeIf { it > 0 } ?: 65
+                                val aqiVal = settings.aqiAlertThreshold.takeIf { it > 0 } ?: 150
+                                val coldVal = settings.coldDropThreshold.takeIf { it > 0 } ?: 5
+                                Text("Báo sắp mưa: ≥ $rainVal%", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
+                                Slider(value = rainVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(rainAlertThreshold = (v / 5f).roundToInt() * 5) } }, valueRange = 30f..90f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8)))
+                                Text("Báo AQI xấu: ≥ $aqiVal", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
+                                Slider(value = aqiVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(aqiAlertThreshold = (v / 10f).roundToInt() * 10) } }, valueRange = 100f..250f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFFDBA74)))
+                                Text("Báo trở lạnh: giảm ≥ ${coldVal}°C", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
+                                Slider(value = coldVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(coldDropThreshold = v.roundToInt()) } }, valueRange = 3f..10f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF9BDFFF)))
+                            }
+                        }
                     }
 
                     SettingSwitch(
                         title = "Ghim nhiệt độ trên thanh trạng thái",
-                        subtitle = "Hiển thị thẻ tóm tắt nhiệt độ & AQI ngay trong khay thông báo",
+                        subtitle = "Hiển thị thẻ tóm tắt nhiệt độ & AQI trong khay thông báo",
                         checked = settings.statusBarTempEnabled
                     ) { c -> onUpdateSettings { it.copy(statusBarTempEnabled = c) } }
 
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(15 to "15p", 30 to "30p", 60 to "1h", 120 to "2h", 180 to "3h").forEach { (mins, lbl) ->
+                            val selected = settings.refreshIntervalMinutes == mins
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (selected) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
+                                    .clickable { onUpdateSettings { it.copy(refreshIntervalMinutes = mins) } }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = if (selected) Color(0xFF0A1931) else Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val currentClockLabel = ClockAppHelper.getAppLabel(context, settings.safeClockPackage())
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Đồng hồ & Hiển thị", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .clickable { showClockPicker = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("App mở khi bấm vào Giờ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(currentClockLabel, color = Color(0xFF9BDFFF), fontSize = 11.5.sp)
+                        }
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(ClockAppHelper.buildClockLaunchIntent(context, settings.safeClockPackage()))
+                            }
+                        }) {
+                            Text("Mở thử", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     SettingSwitch(
-                        title = "Hiệu ứng bầu trời sống động (Live Atmosphere)",
-                        subtitle = "Ánh nắng, hạt mưa nghiêng theo gió, sương mờ và sao đêm nhẹ phía sau thẻ kính",
+                        title = "Hiệu ứng bầu trời sống động",
+                        subtitle = "Ánh nắng, hạt mưa nghiêng theo gió, sương và sao đêm nhẹ",
                         checked = settings.isLiveAtmosphereEnabled()
                     ) { c -> onUpdateSettings { it.copy(liveAtmosphereEnabled = c) } }
 
-                    // Wind speed unit selector
-                    Text("Đơn vị tốc độ gió", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(false to "km/h", true to "m/s").forEach { (isMs, lbl) ->
+                        listOf(false to "Gió: km/h", true to "Gió: m/s").forEach { (isMs, lbl) ->
                             val sel = settings.windUnitMs == isMs
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(99.dp))
-                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.14f))
+                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
                                     .clickable { onUpdateSettings { it.copy(windUnitMs = isMs) } }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(lbl, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(lbl, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppIconVariant.entries.forEach { variant ->
+                            val selected = settings.safeIconVariant() == variant
+                            val previewRes = when (variant) {
+                                AppIconVariant.DEFAULT -> R.drawable.ic_launcher_art_default
+                                AppIconVariant.DARK -> R.drawable.ic_launcher_art_dark
+                                AppIconVariant.FROSTED -> R.drawable.ic_launcher_art_frosted
+                            }
+                            val shortName = when (variant) {
+                                AppIconVariant.DEFAULT -> "Azure"
+                                AppIconVariant.DARK -> "Obsidian"
+                                AppIconVariant.FROSTED -> "Frosted"
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.09f))
+                                    .clickable { onSwitchIcon(variant) }
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Image(painter = painterResource(previewRes), contentDescription = shortName, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)))
+                                Text(shortName, color = Color.White, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
                     }
@@ -296,102 +309,17 @@ fun SettingsScreen(
             }
         }
 
-
-        // Clock App Action when tapping Widget Clock
         item {
-            val currentClockLabel = ClockAppHelper.getAppLabel(context, settings.preferredClockPackage)
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Ứng dụng mở khi chạm vào Giờ trên Widget", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Đang chọn: $currentClockLabel",
-                        color = Color(0xFF9BDFFF),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { showClockPicker = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
-                        ) {
-                            Text("Chọn app Đồng hồ", color = Color.White, fontSize = 12.5.sp)
-                        }
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(ClockAppHelper.buildClockLaunchIntent(context, settings.preferredClockPackage))
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF53CCF8))
-                        ) {
-                            Text("Mở thử ngay", color = Color(0xFF0A1931), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3 ColorOS 17 App Icon Variants (Halo-free 3D Liquid Glass)
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Biểu tượng ứng dụng (Chuẩn phác thảo ColorOS 17)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    AppIconVariant.entries.forEach { variant ->
-                        val selected = settings.iconVariant == variant
-                        val previewRes = when (variant) {
-                            AppIconVariant.DEFAULT -> R.drawable.ic_launcher_art_default
-                            AppIconVariant.DARK -> R.drawable.ic_launcher_art_dark
-                            AppIconVariant.FROSTED -> R.drawable.ic_launcher_art_frosted
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f))
-                                .clickable { onSwitchIcon(variant) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    painter = painterResource(previewRes),
-                                    contentDescription = variant.label,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(variant.label, color = Color.White, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                            }
-                            Text(if (selected) "Đang dùng" else "Chọn", color = Color(0xFF9BDFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // ColorOS Background Permission Checklist
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Kiểm tra quyền chạy nền ColorOS",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Text("Quyền chạy nền ColorOS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     checklist.forEach { item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .padding(12.dp),
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -402,7 +330,7 @@ fun SettingsScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Text(item.subtitle, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
+                                Text(item.subtitle, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
                             }
                             Spacer(Modifier.width(8.dp))
                             TextButton(onClick = {
@@ -421,56 +349,49 @@ fun SettingsScreen(
             }
         }
 
-        // Optional WAQI Ground Station Token (High-Contrast TextField)
         item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Nguồn dữ liệu AQI (Mặc định: Open-Meteo)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Tùy chọn: nhập Token miễn phí từ aqicn.org (WAQI) để đọc trực tiếp trạm quan trắc mặt đất.",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp
-                    )
-                    OutlinedTextField(
-                        value = waqiInput,
-                        onValueChange = { waqiInput = it },
-                        label = { Text("WAQI Token (để trống nếu dùng Open-Meteo)") },
-                        singleLine = true,
-                        colors = solunaGlassTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = { onUpdateSettings { it.copy(waqiToken = waqiInput.trim()) } },
-                        shape = RoundedCornerShape(99.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.25f))
-                    ) {
-                        Text("Lưu nguồn AQI", color = Color.White)
-                    }
-                }
-            }
-        }
-
-        // Backup & Restore JSON
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Sao lưu & Khôi phục (JSON)", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Dữ liệu & Sao lưu", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
                     Text(
-                        text = "Lưu toàn bộ sự kiện Lịch Âm, địa điểm, khung giờ ra đường và cấu hình Widget Studio.",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp
+                        text = if (expandWaqiBox) "Ẩn cấu hình trạm WAQI ▴" else "Tùy chọn: Gắn Token trạm quan trắc WAQI ▾",
+                        color = Color(0xFF7AD7FF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { expandWaqiBox = !expandWaqiBox }
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    AnimatedVisibility(visible = expandWaqiBox) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = waqiInput,
+                                onValueChange = { waqiInput = it },
+                                label = { Text("WAQI Token (để trống dùng Open-Meteo)") },
+                                singleLine = true,
+                                colors = solunaGlassTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    onUpdateSettings { it.copy(waqiToken = waqiInput.trim()) }
+                                    onRefreshWeather()
+                                },
+                                shape = RoundedCornerShape(99.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
+                            ) {
+                                Text("Lưu & Tải lại AQI", color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = onExportBackup,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.25f))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
                         ) {
-                            Text("Xuất file JSON", color = Color.White)
+                            Text("Xuất JSON", color = Color.White)
                         }
                         Button(
                             onClick = onImportBackup,
@@ -495,12 +416,15 @@ fun SettingsScreen(
             textContentColor = Color.White,
             title = { Text("Chọn ứng dụng Đồng hồ") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (settings.preferredClockPackage.isBlank()) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
+                            .background(if (settings.safeClockPackage().isBlank()) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
                             .clickable {
                                 onUpdateSettings { it.copy(preferredClockPackage = "") }
                                 showClockPicker = false
@@ -509,10 +433,10 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Tự động (Đồng hồ ColorOS / Android)", color = Color.White, fontSize = 13.sp)
-                        if (settings.preferredClockPackage.isBlank()) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
+                        if (settings.safeClockPackage().isBlank()) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
                     }
                     apps.forEach { app ->
-                        val selected = settings.preferredClockPackage == app.packageName
+                        val selected = settings.safeClockPackage() == app.packageName
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -542,33 +466,23 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun TimeSlotChip(
-    label: String,
-    timeText: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
+private fun TimeSlotChip(label: String, timeText: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(0.9.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-        Text(timeText, color = Color(0xFF7AD7FF), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Chạm để chỉnh", color = Color.White.copy(alpha = 0.62f), fontSize = 10.sp)
+        Text(label, color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
+        Text(timeText, color = Color(0xFF7AD7FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun SettingSwitch(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -576,7 +490,7 @@ private fun SettingSwitch(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+            Text(subtitle, color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)

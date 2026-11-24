@@ -33,7 +33,7 @@ object WallpaperGlassHelper {
 
         // Pure Floating Text (0% frame background, only ultra-soft legibility vignette if shadow > 0.25)
         if (effectiveMode == GlassSurfaceMode.PURE_FLOATING) {
-            val shadowStrength = style.textShadowStrength.coerceIn(0f, 1f)
+            val shadowStrength = style.shadowStrength()
             if (shadowStrength > 0.25f) {
                 val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
@@ -49,11 +49,11 @@ object WallpaperGlassHelper {
         }
 
         val density = context.resources.displayMetrics.density
-        val radius = if (isCapsule) h / 2f else style.cornerRadiusDp * density
+        val radius = if (isCapsule) h / 2f else style.safeCornerDp() * density
         val inset = if (style.showGlassBorder) (1.2f * density).coerceAtLeast(1.5f) else 0f
         val rect = RectF(inset, inset, w - inset, h - inset)
 
-        val opacity = style.glassOpacity.coerceIn(0.28f, 0.96f)
+        val opacity = style.safeOpacity()
         val tone = style.glassTintTone ?: GlassTintTone.NEUTRAL
         val (topColor, bottomColor, accentGlow) = resolveColors(effectiveMode, tone, weatherCode, isDay, opacity)
 
@@ -74,6 +74,20 @@ object WallpaperGlassHelper {
             )
         }
         canvas.drawRoundRect(rect, radius, radius, glowPaint)
+
+        // 2.5 Adaptive Contrast Backing controlled by textShadowStrength
+        val shadowBoost = ((style.shadowStrength() - 0.5f) * 68f).toInt()
+        if (shadowBoost > 0) {
+            val contrastPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, 0f, h.toFloat(),
+                    Color.argb(shadowBoost, 0, 0, 0),
+                    Color.argb((shadowBoost * 1.25f).toInt().coerceAtMost(85), 0, 0, 0),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(rect, radius, radius, contrastPaint)
+        }
 
         // 3. Soft Optical Top Sheen
         val isLight = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT

@@ -22,12 +22,18 @@ object LocationHelper {
     fun getBestKnownLocation(context: Context): Location? {
         if (!hasLocationPermission(context)) return null
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val providers = lm.getProviders(true)
         var best: Location? = null
-        for (provider in providers) {
+        for (provider in lm.getProviders(true)) {
             val l = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
-            if (best == null || l.accuracy < best.accuracy || l.time > best.time) {
+            if (best == null) {
                 best = l
+            } else {
+                val timeDelta = l.time - best.time
+                val isSignificantlyNewer = timeDelta > 15 * 60 * 1000L
+                val isSignificantlyOlder = timeDelta < -15 * 60 * 1000L
+                if (isSignificantlyNewer || (!isSignificantlyOlder && l.accuracy < best.accuracy)) {
+                    best = l
+                }
             }
         }
         return best
@@ -37,12 +43,8 @@ object LocationHelper {
     fun resolveLocationName(context: Context, lat: Double, lon: Double): String? {
         return runCatching {
             val geocoder = Geocoder(context, Locale("vi", "VN"))
-            val addresses = geocoder.getFromLocation(lat, lon, 1)
-            val addr = addresses?.firstOrNull() ?: return null
-            addr.subLocality
-                ?: addr.subAdminArea
-                ?: addr.locality
-                ?: addr.adminArea
+            val addr = geocoder.getFromLocation(lat, lon, 1)?.firstOrNull() ?: return null
+            addr.subLocality ?: addr.subAdminArea ?: addr.locality ?: addr.adminArea
         }.getOrNull()
     }
 }

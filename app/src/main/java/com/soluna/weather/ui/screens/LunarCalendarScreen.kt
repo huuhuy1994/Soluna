@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -112,7 +114,7 @@ fun LunarCalendarScreen(
         // Selected Day Lunar Detail Card
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -194,7 +196,7 @@ fun LunarCalendarScreen(
         // Monthly Calendar Grid with Custom Event Dots + Explicit "Hôm nay" Pill
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -319,7 +321,7 @@ fun LunarCalendarScreen(
         // Custom Lunar Event Reminders
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -445,7 +447,7 @@ private fun QuickSolarToLunarDialog(
         textContentColor = Color.White,
         title = { Text("Quy đổi nhanh Dương → Âm") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = dText, onValueChange = { dText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") }, singleLine = true, colors = solunaGlassTextFieldColors(), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = mText, onValueChange = { mText = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") }, singleLine = true, colors = solunaGlassTextFieldColors(), modifier = Modifier.weight(1f))
@@ -506,7 +508,7 @@ private fun AddLunarEventDialog(
         textContentColor = Color.White,
         title = { Text(if (initialEvent == null) "Thêm sự kiện Lịch Âm" else "Sửa sự kiện Lịch Âm") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Tên sự kiện (VD: Ngày giỗ, Rằm...)") }, singleLine = true, colors = solunaGlassTextFieldColors())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = dayText, onValueChange = { dayText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày ÂL") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())

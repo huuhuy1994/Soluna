@@ -21,17 +21,17 @@ object SolunaPalette {
     val MintGreen = Color(0xFF4ADE80)
 }
 
-fun dynamicSkyBrush(weatherCode: Int, isDay: Boolean): Brush {
-    val colors = when {
-        !isDay -> listOf(Color(0xFF0A1228), Color(0xFF14254D), Color(0xFF1E3769))
-        weatherCode in 95..99 -> listOf(Color(0xFF202A42), Color(0xFF334366), Color(0xFF4A5D82))
-        weatherCode in 51..82 -> listOf(Color(0xFF23456E), Color(0xFF346496), Color(0xFF4A82B5))
-        weatherCode in 45..48 -> listOf(Color(0xFF566E85), Color(0xFF728BA3), Color(0xFF8FA7BD))
-        weatherCode == 3 -> listOf(Color(0xFF396494), Color(0xFF5182B5), Color(0xFF6B9DD0))
-        else -> listOf(Color(0xFF1A65C7), Color(0xFF2D90E8), Color(0xFF6BC4F8))
-    }
-    return Brush.verticalGradient(colors)
+fun dynamicSkyColors(weatherCode: Int, isDay: Boolean): List<Color> = when {
+    !isDay -> listOf(Color(0xFF0A1228), Color(0xFF14254D), Color(0xFF1E3769))
+    weatherCode in 95..99 -> listOf(Color(0xFF202A42), Color(0xFF334366), Color(0xFF4A5D82))
+    weatherCode in 51..82 -> listOf(Color(0xFF23456E), Color(0xFF346496), Color(0xFF4A82B5))
+    weatherCode in 45..48 -> listOf(Color(0xFF566E85), Color(0xFF728BA3), Color(0xFF8FA7BD))
+    weatherCode == 3 -> listOf(Color(0xFF396494), Color(0xFF5182B5), Color(0xFF6B9DD0))
+    else -> listOf(Color(0xFF1A65C7), Color(0xFF2D90E8), Color(0xFF6BC4F8))
 }
+
+fun dynamicSkyBrush(weatherCode: Int, isDay: Boolean): Brush =
+    Brush.verticalGradient(dynamicSkyColors(weatherCode, isDay))
 
 private val SolunaColorScheme = darkColorScheme(
     primary = SolunaPalette.AzureAccent,

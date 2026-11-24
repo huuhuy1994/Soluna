@@ -7,11 +7,11 @@ enum class AppIconVariant(val id: String, val label: String) {
 }
 
 enum class GlassSurfaceMode(val id: String, val label: String) {
-    SMOKED("smoked", "Kính khói tương phản cao"),
-    ATMOSPHERIC("atmospheric", "Kính màu khí quyển"),
-    FROSTED_LIGHT("frosted_light", "Kính sáng chữ tối"),
-    CRYSTAL("crystal", "Kính trong suốt nhẹ"),
-    PURE_FLOATING("pure_floating", "Không nền • Chữ nổi 0%")
+    SMOKED("smoked", "Kính khói"),
+    ATMOSPHERIC("atmospheric", "Khí quyển"),
+    FROSTED_LIGHT("frosted_light", "Kính sáng"),
+    CRYSTAL("crystal", "Kính trong"),
+    PURE_FLOATING("pure_floating", "Không nền 0%")
 }
 
 enum class GlassTintTone(val id: String, val label: String) {
@@ -51,10 +51,15 @@ data class WidgetStyleConfig(
     val showCommuteBanner: Boolean = true,
     val showUvIndex: Boolean = true,
     val fontScale: Float = 1.0f
-)
+) {
+    fun safeOpacity(): Float = if (glassOpacity <= 0.05f) 0.74f else glassOpacity.coerceIn(0.28f, 0.96f)
+    fun safeCornerDp(): Int = if (cornerRadiusDp <= 0) 28 else cornerRadiusDp.coerceIn(14, 34)
+    fun safeFontScale(): Float = if (fontScale <= 0.1f) 1.0f else fontScale.coerceIn(0.85f, 1.20f)
+    fun safeShadow(): Float = textShadowStrength.coerceIn(0f, 1f)
+}
 
 data class SolunaSettings(
-    val savedLocations: List<SavedLocation> = listOf(
+    val savedLocations: List<SavedLocation>? = listOf(
         SavedLocation(
             id = "hanoi_default",
             name = "Hà Nội",
@@ -81,17 +86,17 @@ data class SolunaSettings(
     val aqiAlertThreshold: Int = 150,
     val coldDropThreshold: Int = 5,
     val morningBriefEnabled: Boolean = false,
-    val morningBriefHour: Int = 6,
-    val morningBriefMinute: Int = 45,
+    val morningBriefHour: Int? = 6,
+    val morningBriefMinute: Int? = 45,
     val statusBarTempEnabled: Boolean = false,
     val liveAtmosphereEnabled: Boolean? = true,
     val windUnitMs: Boolean = false,
-    val preferredClockPackage: String = "",
-    val waqiToken: String = "",
+    val preferredClockPackage: String? = "",
+    val waqiToken: String? = "",
     val refreshIntervalMinutes: Int = 30,
-    val iconVariant: AppIconVariant = AppIconVariant.DEFAULT,
-    val widgetStyle: WidgetStyleConfig = WidgetStyleConfig(),
-    val lunarEvents: List<LunarEvent> = listOf(
+    val iconVariant: AppIconVariant? = AppIconVariant.DEFAULT,
+    val widgetStyle: WidgetStyleConfig? = WidgetStyleConfig(),
+    val lunarEvents: List<LunarEvent>? = listOf(
         LunarEvent(
             id = "sample_tet",
             title = "Tết Nguyên Đán",
@@ -102,19 +107,28 @@ data class SolunaSettings(
         )
     )
 ) {
+    fun safeLocations(): List<SavedLocation> = savedLocations?.takeIf { it.isNotEmpty() } ?: listOf(
+        SavedLocation("hanoi_default", "Hà Nội", "Việt Nam", 21.0285, 105.8542)
+    )
+
     fun currentLocation(): SavedLocation {
-        if (savedLocations.isEmpty()) {
-            return SavedLocation("hanoi_default", "Hà Nội", "Việt Nam", 21.0285, 105.8542)
-        }
-        return savedLocations[activeLocationIndex.coerceIn(0, savedLocations.lastIndex)]
+        val list = safeLocations()
+        return list[activeLocationIndex.coerceIn(0, list.lastIndex)]
     }
 
     fun isCommuteEnabled(): Boolean = commuteEnabled != false
     fun isLiveAtmosphereEnabled(): Boolean = liveAtmosphereEnabled != false
+    fun safeBriefHour(): Int = (morningBriefHour ?: 6).coerceIn(0, 23)
+    fun safeBriefMinute(): Int = (morningBriefMinute ?: 45).coerceIn(0, 59)
+    fun safeClockPackage(): String = preferredClockPackage.orEmpty()
+    fun safeWaqiToken(): String = waqiToken.orEmpty()
+    fun safeIconVariant(): AppIconVariant = iconVariant ?: AppIconVariant.DEFAULT
+    fun safeWidgetStyle(): WidgetStyleConfig = widgetStyle ?: WidgetStyleConfig()
+    fun safeLunarEvents(): List<LunarEvent> = lunarEvents.orEmpty()
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 5,
+    val version: Int = 6,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )

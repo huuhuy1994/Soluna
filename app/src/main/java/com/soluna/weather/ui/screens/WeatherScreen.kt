@@ -30,8 +30,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Close
@@ -57,15 +59,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soluna.weather.data.model.SavedLocation
@@ -75,7 +80,6 @@ import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.HapticSplineChart
 import com.soluna.weather.ui.components.LiquidGlassCard
-import com.soluna.weather.ui.components.RainRadarCard
 import com.soluna.weather.ui.components.SunMoonArcCard
 import com.soluna.weather.ui.components.glassShimmer
 import com.soluna.weather.ui.components.solunaGlassTextFieldColors
@@ -90,6 +94,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WeatherScreen(
     state: SolunaUiState,
+    skyTopColor: Color = Color(0xFF14254D),
     onRefresh: () -> Unit,
     onPrefetchAllLocations: () -> Unit,
     onSearchCities: (String) -> Unit,
@@ -105,7 +110,7 @@ fun WeatherScreen(
     val today = remember { LocalDate.now() }
     val lunarToday = remember(today) { LunarCalendarEngine.convertSolarToLunar(today) }
     val upcomingEvents = remember(today, state.settings.lunarEvents) {
-        LunarCalendarEngine.findUpcomingLunarEvents(today, state.settings.lunarEvents, 7)
+        LunarCalendarEngine.findUpcomingLunarEvents(today, state.settings.safeLunarEvents(), 7)
     }
 
     val listState = rememberLazyListState()
@@ -132,8 +137,7 @@ fun WeatherScreen(
         else {
             val dt = Instant.ofEpochMilli(weather.fetchedAtMillis).atZone(ZoneId.systemDefault())
             val hhmm = "%02d:%02d".format(dt.hour, dt.minute)
-            if (state.isOfflineFallback) "Ngoại tuyến • Bộ đệm 48h ($hhmm)"
-            else "Cập nhật lúc $hhmm"
+            if (state.isOfflineFallback) "Ngoại tuyến ($hhmm)" else "Cập nhật $hhmm"
         }
     }
 
@@ -148,20 +152,19 @@ fun WeatherScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 124.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Top Bar
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.clickable { showLocationDialog = true }) {
+                        Column(modifier = Modifier.weight(1f).clickable { showLocationDialog = true }) {
                             Text(
-                                text = "Soluna${if (updatedText.isNotBlank()) "  •  $updatedText" else ""}",
-                                color = Color.White.copy(alpha = 0.74f),
+                                text = "Soluna${if (updatedText.isNotBlank()) " · $updatedText" else ""}",
+                                color = Color.White.copy(alpha = 0.72f),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -169,10 +172,12 @@ fun WeatherScreen(
                                 text = "${state.settings.currentLocation().name} ▾",
                                 color = Color.White,
                                 fontSize = 22.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${lunarToday.shortLabel()} • Năm ${lunarToday.canChiYear}",
+                                text = "${lunarToday.shortLabel()} · Năm ${lunarToday.canChiYear}",
                                 color = Color.White.copy(alpha = 0.86f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.clickable { onOpenLunarTab() }
@@ -190,23 +195,23 @@ fun WeatherScreen(
                     }
                 }
 
-                // Saved Location Quick Chips
-                if (state.settings.savedLocations.size > 1) {
+                if (state.settings.safeLocations().size > 1) {
                     item {
+                        val locs = state.settings.safeLocations()
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.settings.savedLocations.indices.toList()) { idx ->
-                                val loc = state.settings.savedLocations[idx]
+                            items(locs.indices.toList()) { idx ->
+                                val loc = locs[idx]
                                 val selected = idx == state.settings.activeLocationIndex
                                 val cachedTemp = state.locationSnapshots[loc.id]?.currentTemp?.roundToInt()
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(99.dp))
                                         .background(
-                                            if (selected) Color.White.copy(alpha = 0.34f)
+                                            if (selected) Color.White.copy(alpha = 0.32f)
                                             else Color.White.copy(alpha = 0.14f)
                                         )
                                         .clickable { onSelectLocation(idx) }
-                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                        .padding(horizontal = 13.dp, vertical = 6.dp)
                                 ) {
                                     Text(
                                         text = if (cachedTemp != null) "${loc.name} · ${cachedTemp}°" else loc.name,
@@ -220,12 +225,11 @@ fun WeatherScreen(
                     }
                 }
 
-                // Hero Current Temperature + Smart Daily Brief
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val tempDisplay = weather?.let { "${it.currentTemp.roundToInt()}°" } ?: "--°"
@@ -236,59 +240,56 @@ fun WeatherScreen(
                                 Image(
                                     painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
                                     contentDescription = desc,
-                                    modifier = Modifier.size(56.dp)
+                                    modifier = Modifier.size(54.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                             }
                             Text(
                                 text = tempDisplay,
                                 color = Color.White,
-                                fontSize = 84.sp,
+                                fontSize = 80.sp,
                                 fontWeight = FontWeight.ExtraLight
                             )
                         }
                         Text(
                             text = desc,
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Medium
                         )
                         if (weather != null) {
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             val diff = WeatherAnalyzer.yesterdayDiffText(weather.currentTemp, weather.yesterdaySameHourTemp)
                             Text(
-                                text = "Cảm nhận ${weather.feelsLike.roundToInt()}° • C:${weather.tempMaxToday.roundToInt()}° T:${weather.tempMinToday.roundToInt()}° • $diff",
-                                color = Color.White.copy(alpha = 0.88f),
-                                fontSize = 13.sp
+                                text = "Cảm nhận ${weather.feelsLike.roundToInt()}° · C:${weather.tempMaxToday.roundToInt()}° T:${weather.tempMinToday.roundToInt()}° · $diff",
+                                color = Color.White.copy(alpha = 0.86f),
+                                fontSize = 12.5.sp
                             )
 
                             Spacer(Modifier.height(10.dp))
-                            // Smart Daily Brief Glass Pill
                             LiquidGlassCard(
                                 modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading),
                                 cornerRadius = 20.dp,
-                                fillAlpha = 0.16f,
+                                fillAlpha = 0.15f,
                                 contentPadding = 12.dp
                             ) {
                                 Text(
                                     text = WeatherAnalyzer.buildSmartDailyBrief(weather, lunarToday),
                                     color = Color.White.copy(alpha = 0.94f),
                                     fontSize = 13.sp,
-                                    lineHeight = 19.sp,
+                                    lineHeight = 18.sp,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
 
-                        // Upcoming Lunar Event Pill
                         upcomingEvents.firstOrNull()?.let { up ->
                             Spacer(Modifier.height(8.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0x44FFD45A))
-                                    .border(0.8.dp, Color(0x99FFE082), RoundedCornerShape(99.dp))
+                                    .background(Color(0x40FFD45A))
                                     .clickable { onOpenLunarTab() }
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
@@ -305,28 +306,18 @@ fun WeatherScreen(
                 }
 
                 if (weather != null) {
-                    // Toggleable Commute Time Slots Card (Tap either slot to edit time inline!)
                     if (state.settings.isCommuteEnabled()) {
                         item {
                             val commutes = WeatherAnalyzer.buildCommuteAdvices(weather, state.settings)
-                            LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "Khung giờ ra đường",
-                                            color = Color.White,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Chạm ô để đổi giờ",
-                                            color = Color.White.copy(alpha = 0.68f),
-                                            fontSize = 11.sp
-                                        )
+                                        Text("Khung giờ ra đường", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Chạm để đổi giờ", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -336,16 +327,15 @@ fun WeatherScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .clip(RoundedCornerShape(16.dp))
                                                     .background(
-                                                        if (slot.isWarning) Color(0x38FB923C)
-                                                        else Color.White.copy(alpha = 0.14f)
+                                                        if (slot.isWarning) Color(0x36FB923C)
+                                                        else Color.White.copy(alpha = 0.13f)
                                                     )
-                                                    .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(18.dp))
                                                     .clickable { pickCommuteTime(idx == 0) }
-                                                    .padding(12.dp)
+                                                    .padding(11.dp)
                                             ) {
-                                                Text(slot.slotLabel, color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp)
+                                                Text(slot.slotLabel, color = Color.White.copy(alpha = 0.80f), fontSize = 11.5.sp)
                                                 Text(
                                                     text = "${slot.temp.roundToInt()}° · Mưa ${slot.rainProbability}%",
                                                     color = Color.White,
@@ -355,7 +345,7 @@ fun WeatherScreen(
                                                 Text(
                                                     text = slot.badge,
                                                     color = if (slot.isWarning) Color(0xFFFFE082) else Color(0xFF9BFFB8),
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )
                                             }
@@ -366,7 +356,6 @@ fun WeatherScreen(
                         }
                     }
 
-                    // Interactive 24h Haptic Spline Chart
                     item {
                         HapticSplineChart(
                             hourly = WeatherAnalyzer.nextHourlyItems(weather, 24),
@@ -375,101 +364,79 @@ fun WeatherScreen(
                         )
                     }
 
-                    // AQI, PM2.5, UV & Nồm Ẩm Grid
+                    // Compact 2x2 Bento Metrics Grid
                     item {
                         val (aqiLabel, aqiColor) = WeatherAnalyzer.aqiLabelAndColor(weather.airQuality.usAqi)
                         val nom = WeatherAnalyzer.analyzeNomAm(weather.currentTemp, weather.humidity, weather.dewPoint)
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Chất lượng không khí", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(aqiColor))
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "AQI ${weather.airQuality.usAqi}",
-                                            color = Color.White,
-                                            fontSize = 20.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Không khí (AQI)", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color(aqiColor)))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("${weather.airQuality.usAqi} · $aqiLabel", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text("PM2.5: ${weather.airQuality.pm25.roundToInt()} µg/m³", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
                                     }
-                                    Text(aqiLabel, color = Color(aqiColor), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = "PM2.5: ${weather.airQuality.pm25.roundToInt()} • PM10: ${weather.airQuality.pm10.roundToInt()}",
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        fontSize = 11.sp
-                                    )
-                                    Text(
-                                        text = weather.airQuality.source,
-                                        color = Color.White.copy(alpha = 0.58f),
-                                        fontSize = 10.sp
-                                    )
+                                }
+
+                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Độ ẩm & Nồm ẩm", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
+                                        Text(
+                                            text = "${weather.humidity}% · ${nom.levelLabel}",
+                                            color = if (nom.isNomAmRisk) Color(0xFFFFD86B) else Color.White,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text("Điểm sương ${weather.dewPoint.roundToInt()}°C", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                                    }
                                 }
                             }
 
-                            LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Độ ẩm • Nồm ẩm • UV", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
-                                    Text(
-                                        text = "${weather.humidity}%  •  UV ${weather.uvIndex.roundToInt()}",
-                                        color = Color.White,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = nom.levelLabel,
-                                        color = if (nom.isNomAmRisk) Color(0xFFFFD86B) else Color(0xFF9BFFB8),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Điểm sương ${weather.dewPoint.roundToInt()}°C • UV ${WeatherAnalyzer.uvLabel(weather.uvIndex)}",
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        fontSize = 11.sp
-                                    )
-                                    Text(
-                                        text = "Gió ${WeatherAnalyzer.formatWind(weather.windSpeedKmh, state.settings.windUnitMs)}",
-                                        color = Color.White.copy(alpha = 0.70f),
-                                        fontSize = 11.sp
-                                    )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Chỉ số tia UV", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
+                                        Text("UV ${weather.uvIndex.roundToInt()} · ${WeatherAnalyzer.uvLabel(weather.uvIndex)}", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        Text(if (weather.uvIndex >= 6.0) "Nên che nắng khi ra ngoài" else "Mức an toàn", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                                    }
+                                }
+
+                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Gió & Tầm nhìn", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
+                                        Text(WeatherAnalyzer.formatWind(weather.windSpeedKmh, state.settings.windUnitMs), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        Text("Tầm nhìn ${weather.visibilityKm.roundToInt()} km", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Lifestyle & Commute Index Cards
                     item {
                         val indices = WeatherAnalyzer.buildLifestyleIndices(weather, state.settings.windUnitMs)
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = "Chỉ số đời sống & Khuyến nghị",
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Gợi ý đời sống", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                 indices.forEach { idx ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(Color.White.copy(alpha = 0.11f))
-                                            .padding(12.dp),
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .padding(horizontal = 11.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(idx.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(idx.advice, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
+                                            Text(idx.advice, color = Color.White.copy(alpha = 0.76f), fontSize = 11.5.sp)
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
@@ -484,21 +451,20 @@ fun WeatherScreen(
                         }
                     }
 
-                    // 7-Day Forecast with Gradient Range Bars + Tap-to-Expand Details
                     item {
                         val weekMin = weather.daily7d.minOfOrNull { it.tempMin } ?: 10.0
                         val weekMax = weather.daily7d.maxOfOrNull { it.tempMax } ?: 35.0
                         val weekSpan = (weekMax - weekMin).coerceAtLeast(1.0)
                         val isoFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
 
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Dự báo 7 ngày tới", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Dự báo 7 ngày tới", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                     Text("Chạm ngày để mở rộng", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
                                 }
 
@@ -526,11 +492,11 @@ fun WeatherScreen(
                                             Image(
                                                 painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true)),
                                                 contentDescription = null,
-                                                modifier = Modifier.size(26.dp)
+                                                modifier = Modifier.size(25.dp)
                                             )
                                             Text(
                                                 text = "${d.rainProbabilityMax}%",
-                                                color = Color(0xFF9BDFFF),
+                                                color = if (d.rainProbabilityMax >= 30) Color(0xFF9BDFFF) else Color.White.copy(alpha = 0.55f),
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.width(36.dp),
@@ -545,7 +511,6 @@ fun WeatherScreen(
                                             )
                                             Spacer(Modifier.width(8.dp))
 
-                                            // Gradient Temperature Range Bar
                                             val startFrac = ((d.tempMin - weekMin) / weekSpan).toFloat().coerceIn(0f, 1f)
                                             val endFrac = ((d.tempMax - weekMin) / weekSpan).toFloat().coerceIn(startFrac + 0.08f, 1f)
                                             val curFrac = if (idx == 0) ((weather.currentTemp - weekMin) / weekSpan).toFloat().coerceIn(startFrac, endFrac) else null
@@ -609,12 +574,12 @@ fun WeatherScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Text(
-                                                    text = "${WeatherAnalyzer.weatherCodeToDescription(d.weatherCode)} • UV tối đa ${d.uvIndexMax.roundToInt()} (${WeatherAnalyzer.uvLabel(d.uvIndexMax)})",
+                                                    text = "${WeatherAnalyzer.weatherCodeToDescription(d.weatherCode)} · UV ${d.uvIndexMax.roundToInt()}",
                                                     color = Color.White.copy(alpha = 0.86f),
                                                     fontSize = 11.5.sp
                                                 )
                                                 Text(
-                                                    text = "Sáng $sr • Lặn $ss",
+                                                    text = "Sáng $sr · Lặn $ss",
                                                     color = Color(0xFFFFE082),
                                                     fontSize = 11.5.sp
                                                 )
@@ -626,7 +591,6 @@ fun WeatherScreen(
                         }
                     }
 
-                    // Sun Arc & Moon Phase
                     item {
                         SunMoonArcCard(
                             sunriseIso = weather.sunriseIso,
@@ -634,64 +598,70 @@ fun WeatherScreen(
                             lunarDate = lunarToday
                         )
                     }
-
-                    // Live Rain Radar
-                    item {
-                        RainRadarCard(
-                            latitude = weather.location.latitude,
-                            longitude = weather.location.longitude,
-                            locationName = weather.location.name,
-                            isDark = !weather.isDay
-                        )
-                    }
                 }
             }
         }
 
-        // Collapsing Sticky Glass Header on Scroll
+        // Anti-bleed Collapsing Sticky Glass Header with Top Sky Scrim
         AnimatedVisibility(
             visible = showCollapsedHeader && weather != null,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
             if (weather != null) {
-                Row(
+                val pillFill = lerp(skyTopColor, Color.White, 0.14f).copy(alpha = 0.96f)
+                val pillShape = RoundedCornerShape(99.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color(0xB80E1B33))
-                        .border(1.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(99.dp))
-                        .clickable { showLocationDialog = true }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to skyTopColor.copy(alpha = 0.98f),
+                                0.72f to skyTopColor.copy(alpha = 0.90f),
+                                1.0f to Color.Transparent
+                            )
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "${weather.location.name}  •  ${weather.currentTemp.roundToInt()}°  •  ${WeatherAnalyzer.weatherCodeToDescription(weather.weatherCode)}",
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(10.dp, pillShape, ambientColor = Color(0x55000000), spotColor = Color(0x77000000))
+                            .clip(pillShape)
+                            .background(pillFill)
+                            .border(0.75.dp, Color.White.copy(alpha = 0.28f), pillShape)
+                            .clickable { showLocationDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Image(
+                                painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${weather.location.name}  ·  ${weather.currentTemp.roundToInt()}°  ·  ${WeatherAnalyzer.weatherCodeToDescription(weather.weatherCode)}",
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Làm mới",
+                            tint = Color(0xFF7AD7FF),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable { onRefresh() }
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Làm mới",
-                        tint = Color(0xFF7AD7FF),
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable { onRefresh() }
-                    )
                 }
             }
         }
@@ -731,6 +701,7 @@ private fun LocationManagerDialog(
     onDetectGps: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val locs = state.settings.safeLocations()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -739,7 +710,10 @@ private fun LocationManagerDialog(
         textContentColor = Color.White,
         title = { Text("Quản lý địa điểm", fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = {
@@ -781,8 +755,8 @@ private fun LocationManagerDialog(
                     }
                 }
 
-                Text("Địa điểm đã lưu (xem nhanh nhiệt độ & AQI):", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
-                state.settings.savedLocations.forEachIndexed { idx, loc ->
+                Text("Địa điểm đã lưu (chạm tên quận trên widget để xoay vòng):", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+                locs.forEachIndexed { idx, loc ->
                     val snap = state.locationSnapshots[loc.id]
                     val isActive = idx == state.settings.activeLocationIndex
                     Row(
@@ -805,7 +779,7 @@ private fun LocationManagerDialog(
                             Text(
                                 text = if (snap != null) {
                                     val (aqiLbl, _) = WeatherAnalyzer.aqiLabelAndColor(snap.airQuality.usAqi)
-                                    "AQI ${snap.airQuality.usAqi} ($aqiLbl) • ${WeatherAnalyzer.weatherCodeToDescription(snap.weatherCode)}"
+                                    "AQI ${snap.airQuality.usAqi} ($aqiLbl) · ${WeatherAnalyzer.weatherCodeToDescription(snap.weatherCode)}"
                                 } else "Đang tải dữ liệu...",
                                 color = Color.White.copy(alpha = 0.74f),
                                 fontSize = 11.sp
@@ -827,7 +801,7 @@ private fun LocationManagerDialog(
                                 )
                             }
                         }
-                        if (state.settings.savedLocations.size > 1) {
+                        if (locs.size > 1) {
                             IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Xóa", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(16.dp))
                             }

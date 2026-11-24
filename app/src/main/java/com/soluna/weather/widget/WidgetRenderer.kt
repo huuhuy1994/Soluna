@@ -79,10 +79,10 @@ object WidgetRenderer {
         val snapshot = rawSnapshot?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
         val today = LocalDate.now()
         val lunar = LunarCalendarEngine.convertSolarToLunar(today)
-        val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.lunarEvents, 3).firstOrNull()
+        val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
 
-        val style = settings.widgetStyle
-        val scale = style.fontScale.coerceIn(0.85f, 1.20f)
+        val style = settings.safeWidgetStyle()
+        val scale = style.safeFontScale()
         val code = snapshot?.weatherCode ?: 1
         val isDay = snapshot?.isDay ?: true
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
@@ -136,7 +136,7 @@ object WidgetRenderer {
             }
 
             // Concrete Clock App PendingIntent (fixes ColorOS ignoring implicit ACTION_SHOW_ALARMS)
-            val clockLaunchIntent = ClockAppHelper.buildClockLaunchIntent(context, settings.preferredClockPackage)
+            val clockLaunchIntent = ClockAppHelper.buildClockLaunchIntent(context, settings.safeClockPackage())
             val clockPi = PendingIntent.getActivity(
                 context, 201, clockLaunchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )

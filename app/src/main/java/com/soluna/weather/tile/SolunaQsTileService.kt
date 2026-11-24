@@ -22,16 +22,14 @@ class SolunaQsTileService : TileService() {
             updateTile()
         }
         WeatherSyncWorker.enqueueImmediate(applicationContext, forceNetwork = true)
-        renderTile()
     }
 
     private fun renderTile() {
         val tile = qsTile ?: return
-        val repo = WeatherRepository(applicationContext)
-        val snap = repo.getSmartCachedWeather()
+        val snap = WeatherRepository(applicationContext).getSmartCachedWeather()
         if (snap != null) {
             tile.state = Tile.STATE_ACTIVE
-            tile.label = "${snap.currentTemp.roundToInt()}° • AQI ${snap.airQuality.usAqi}"
+            tile.label = "${snap.currentTemp.roundToInt()}° · AQI ${snap.airQuality.usAqi}"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = snap.location.name
             }

@@ -1,5 +1,7 @@
 package com.soluna.weather.data.remote
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.soluna.weather.data.model.AirQualityData
 import com.soluna.weather.data.model.DailyForecast
@@ -11,7 +13,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -33,7 +34,6 @@ class WeatherApiClient {
         val lat = String.format(Locale.US, "%.4f", location.latitude)
         val lon = String.format(Locale.US, "%.4f", location.longitude)
 
-        // 1. Open-Meteo Weather API (includes past_days=1 for exact yesterday same-hour comparison)
         val weatherUrl = "https://api.open-meteo.com/v1/forecast" +
             "?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,dew_point_2m,visibility" +
@@ -69,15 +69,15 @@ class WeatherApiClient {
         val hourlyList = mutableListOf<HourlyForecast>()
 
         for (i in 0 until times.size()) {
-            val tStr = times[i].asString
+            val tStr = times.optStringAt(i, "")
             val ldt = runCatching { LocalDateTime.parse(tStr, isoFmt) }.getOrNull() ?: continue
-            val temp = temps[i].asDouble
+            val temp = temps.optDoubleAt(i, current.optDouble("temperature_2m", 22.0))
 
             if (ldt == yesterdaySameHour) {
                 yesterdayTemp = temp
             }
             if (ldt == nowHour) {
-                currentUv = uvs[i].asDouble
+                currentUv = uvs.optDoubleAt(i, 0.0)
             }
             if (!ldt.isBefore(nowHour.minusHours(1)) && hourlyList.size < 48) {
                 val epochSec = ldt.atZone(zone).toEpochSecond()
@@ -87,15 +87,15 @@ class WeatherApiClient {
                         isoTime = tStr,
                         hourLabel = "%02d:00".format(ldt.hour),
                         temperature = temp,
-                        apparentTemperature = appTemps[i].asDouble,
-                        humidity = hums[i].asInt,
-                        dewPoint = dews[i].asDouble,
-                        rainProbability = rainProbs[i].asInt,
-                        precipitationMm = precips[i].asDouble,
-                        weatherCode = codes[i].asInt,
-                        windSpeedKmh = winds[i].asDouble,
-                        uvIndex = uvs[i].asDouble,
-                        isDay = isDays[i].asInt == 1
+                        apparentTemperature = appTemps.optDoubleAt(i, temp),
+                        humidity = hums.optIntAt(i, 65),
+                        dewPoint = dews.optDoubleAt(i, 16.0),
+                        rainProbability = rainProbs.optIntAt(i, 0),
+                        precipitationMm = precips.optDoubleAt(i, 0.0),
+                        weatherCode = codes.optIntAt(i, 1),
+                        windSpeedKmh = winds.optDoubleAt(i, 8.0),
+                        uvIndex = uvs.optDoubleAt(i, 0.0),
+                        isDay = isDays.optIntAt(i, 1) == 1
                     )
                 )
             }
@@ -114,48 +114,48 @@ class WeatherApiClient {
         val dailyList = mutableListOf<DailyForecast>()
         var todayIndex = 0
         for (i in 0 until dTimes.size()) {
-            val dStr = dTimes[i].asString
+            val dStr = dTimes.optStringAt(i, "")
             if (dStr == todayStr) todayIndex = i
-            if (dStr >= todayStr) {
+            if (dStr >= todayStr && dStr.isNotBlank()) {
                 val ld = LocalDate.parse(dStr)
                 val dayName = if (dStr == todayStr) "Hôm nay" else vietnameseWeekday(ld.dayOfWeek.value)
                 dailyList.add(
                     DailyForecast(
                         dateIso = dStr,
                         dayLabel = dayName,
-                        weatherCode = dCodes[i].asInt,
-                        tempMax = dMax[i].asDouble,
-                        tempMin = dMin[i].asDouble,
-                        rainProbabilityMax = dRain[i].asInt,
-                        uvIndexMax = dUv[i].asDouble,
-                        sunriseIso = dSunrise[i].asString,
-                        sunsetIso = dSunset[i].asString
+                        weatherCode = dCodes.optIntAt(i, 1),
+                        tempMax = dMax.optDoubleAt(i, 25.0),
+                        tempMin = dMin.optDoubleAt(i, 18.0),
+                        rainProbabilityMax = dRain.optIntAt(i, 0),
+                        uvIndexMax = dUv.optDoubleAt(i, 5.0),
+                        sunriseIso = dSunrise.optStringAt(i, "${dStr}T06:00"),
+                        sunsetIso = dSunset.optStringAt(i, "${dStr}T17:30")
                     )
                 )
             }
         }
 
-        // 2. Air Quality (WAQI optional if token supplied, otherwise Open-Meteo Air Quality)
         val aqi = fetchAirQuality(lat, lon, waqiToken)
-
         val todayDaily = dailyList.firstOrNull()
+        val curTemp = current.optDouble("temperature_2m", 22.0)
+
         WeatherSnapshot(
             location = location,
             fetchedAtMillis = System.currentTimeMillis(),
-            currentTemp = current.get("temperature_2m").asDouble,
-            feelsLike = current.get("apparent_temperature").asDouble,
-            humidity = current.get("relative_humidity_2m").asInt,
-            dewPoint = current.get("dew_point_2m").asDouble,
-            windSpeedKmh = current.get("wind_speed_10m").asDouble,
-            visibilityKm = (current.get("visibility")?.asDouble ?: 10000.0) / 1000.0,
+            currentTemp = curTemp,
+            feelsLike = current.optDouble("apparent_temperature", curTemp),
+            humidity = current.optInt("relative_humidity_2m", 65),
+            dewPoint = current.optDouble("dew_point_2m", 16.0),
+            windSpeedKmh = current.optDouble("wind_speed_10m", 8.0),
+            visibilityKm = current.optDouble("visibility", 10000.0) / 1000.0,
             uvIndex = currentUv,
-            weatherCode = current.get("weather_code").asInt,
-            isDay = current.get("is_day").asInt == 1,
-            tempMaxToday = todayDaily?.tempMax ?: dMax[todayIndex].asDouble,
-            tempMinToday = todayDaily?.tempMin ?: dMin[todayIndex].asDouble,
+            weatherCode = current.optInt("weather_code", 1),
+            isDay = current.optInt("is_day", 1) == 1,
+            tempMaxToday = todayDaily?.tempMax ?: dMax.optDoubleAt(todayIndex, curTemp + 3),
+            tempMinToday = todayDaily?.tempMin ?: dMin.optDoubleAt(todayIndex, curTemp - 3),
             yesterdaySameHourTemp = yesterdayTemp,
-            sunriseIso = todayDaily?.sunriseIso ?: dSunrise[todayIndex].asString,
-            sunsetIso = todayDaily?.sunsetIso ?: dSunset[todayIndex].asString,
+            sunriseIso = todayDaily?.sunriseIso ?: dSunrise.optStringAt(todayIndex, "${todayStr}T06:00"),
+            sunsetIso = todayDaily?.sunsetIso ?: dSunset.optStringAt(todayIndex, "${todayStr}T17:30"),
             airQuality = aqi,
             hourly48h = hourlyList,
             daily7d = dailyList.take(7)
@@ -168,12 +168,12 @@ class WeatherApiClient {
                 val url = "https://api.waqi.info/feed/geo:$lat;$lon/?token=${waqiToken.trim()}"
                 val body = executeGet(url)
                 val obj = JsonParser.parseString(body).asJsonObject
-                if (obj.get("status")?.asString == "ok") {
+                if (obj.get("status")?.takeIf { !it.isJsonNull }?.asString == "ok") {
                     val data = obj.getAsJsonObject("data")
-                    val aqi = data.get("aqi").asInt
+                    val aqi = data.optInt("aqi", 42)
                     val iaqi = data.getAsJsonObject("iaqi")
-                    val pm25 = iaqi?.getAsJsonObject("pm25")?.get("v")?.asDouble ?: 0.0
-                    val pm10 = iaqi?.getAsJsonObject("pm10")?.get("v")?.asDouble ?: 0.0
+                    val pm25 = iaqi?.getAsJsonObject("pm25")?.optDouble("v", 10.0) ?: 10.0
+                    val pm10 = iaqi?.getAsJsonObject("pm10")?.optDouble("v", 18.0) ?: 18.0
                     return AirQualityData(aqi, pm25, pm10, "WAQI Ground Station")
                 }
             }
@@ -184,9 +184,9 @@ class WeatherApiClient {
             val body = executeGet(url)
             val current = JsonParser.parseString(body).asJsonObject.getAsJsonObject("current")
             AirQualityData(
-                usAqi = current.get("us_aqi")?.asInt ?: 40,
-                pm25 = current.get("pm2_5")?.asDouble ?: 10.0,
-                pm10 = current.get("pm10")?.asDouble ?: 18.0,
+                usAqi = current.optInt("us_aqi", 40),
+                pm25 = current.optDouble("pm2_5", 10.0),
+                pm10 = current.optDouble("pm10", 18.0),
                 source = "Open-Meteo AQI"
             )
         }.getOrDefault(AirQualityData(42, 11.0, 19.0, "Ước tính"))
@@ -202,22 +202,14 @@ class WeatherApiClient {
         val list = mutableListOf<SavedLocation>()
         for (i in 0 until results.size()) {
             val item = results[i].asJsonObject
-            val name = item.get("name")?.asString ?: continue
+            val name = item.get("name")?.takeIf { !it.isJsonNull }?.asString ?: continue
             val admin = listOfNotNull(
-                item.get("admin1")?.asString,
-                item.get("country")?.asString
+                item.get("admin1")?.takeIf { !it.isJsonNull }?.asString,
+                item.get("country")?.takeIf { !it.isJsonNull }?.asString
             ).joinToString(", ")
-            val lat = item.get("latitude").asDouble
-            val lon = item.get("longitude").asDouble
-            list.add(
-                SavedLocation(
-                    id = "${name}_${lat}_${lon}",
-                    name = name,
-                    adminArea = admin,
-                    latitude = lat,
-                    longitude = lon
-                )
-            )
+            val lat = item.optDouble("latitude", 0.0)
+            val lon = item.optDouble("longitude", 0.0)
+            list.add(SavedLocation("${name}_${lat}_${lon}", name, admin, lat, lon))
         }
         list
     }
@@ -225,42 +217,41 @@ class WeatherApiClient {
     suspend fun reverseGeocodeNominatim(lat: Double, lon: Double): String? = withContext(Dispatchers.IO) {
         runCatching {
             val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon&accept-language=vi"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "SolunaWeatherAndroid/1.0")
-                .build()
+            val req = Request.Builder().url(url).header("User-Agent", "SolunaWeatherAndroid/1.5").build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 val body = resp.body?.string() ?: return@withContext null
                 val addr = JsonParser.parseString(body).asJsonObject.getAsJsonObject("address")
-                addr?.get("suburb")?.asString
-                    ?: addr?.get("quarter")?.asString
-                    ?: addr?.get("city_district")?.asString
-                    ?: addr?.get("county")?.asString
-                    ?: addr?.get("city")?.asString
-                    ?: addr?.get("state")?.asString
+                listOf("suburb", "quarter", "city_district", "county", "city", "state")
+                    .firstNotNullOfOrNull { k -> addr?.get(k)?.takeIf { !it.isJsonNull }?.asString }
             }
         }.getOrNull()
     }
 
     private fun executeGet(url: String): String {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "SolunaWeatherAndroid/1.0")
-            .build()
+        val req = Request.Builder().url(url).header("User-Agent", "SolunaWeatherAndroid/1.5").build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             return resp.body?.string() ?: throw IllegalStateException("Empty body")
         }
     }
 
+    private fun JsonObject.optDouble(key: String, fallback: Double): Double =
+        runCatching { get(key)?.takeIf { !it.isJsonNull }?.asDouble }.getOrNull() ?: fallback
+
+    private fun JsonObject.optInt(key: String, fallback: Int): Int =
+        runCatching { get(key)?.takeIf { !it.isJsonNull }?.asInt }.getOrNull() ?: fallback
+
+    private fun JsonArray?.optDoubleAt(idx: Int, fallback: Double): Double =
+        runCatching { this?.get(idx)?.takeIf { !it.isJsonNull }?.asDouble }.getOrNull() ?: fallback
+
+    private fun JsonArray?.optIntAt(idx: Int, fallback: Int): Int =
+        runCatching { this?.get(idx)?.takeIf { !it.isJsonNull }?.asInt }.getOrNull() ?: fallback
+
+    private fun JsonArray?.optStringAt(idx: Int, fallback: String): String =
+        runCatching { this?.get(idx)?.takeIf { !it.isJsonNull }?.asString }.getOrNull() ?: fallback
+
     private fun vietnameseWeekday(dayOfWeek: Int): String = when (dayOfWeek) {
-        1 -> "Th 2"
-        2 -> "Th 3"
-        3 -> "Th 4"
-        4 -> "Th 5"
-        5 -> "Th 6"
-        6 -> "Th 7"
-        else -> "CN"
+        1 -> "Th 2"; 2 -> "Th 3"; 3 -> "Th 4"; 4 -> "Th 5"; 5 -> "Th 6"; 6 -> "Th 7"; else -> "CN"
     }
 }
