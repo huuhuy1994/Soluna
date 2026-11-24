@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="4dp">
+
+    <ImageView
+        android:id="@+id/iv_glass_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_widget_glass_default"
+        android:contentDescription="Glass Background" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="17dp"
+        android:paddingTop="13dp"
+        android:paddingEnd="17dp"
+        android:paddingBottom="13dp">
+
+        <!-- TIER 1: Hero Time & Current Weather (Balanced 2-Column) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1.15"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Left Column: Hero Clock + Inline Date/Lunar + Location/Yesterday -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextClock
+                    android:id="@+id/tv_clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:format12Hour="hh:mm"
+                    android:format24Hour="HH:mm"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.03"
+                    android:shadowColor="#99000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="5"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="58sp" />
+
+                <!-- Inline Gregorian + Lunar Pill -->
+                <LinearLayout
+                    android:id="@+id/zone_lunar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_gregorian_date"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:shadowColor="#8C000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:text="Th 3, 24/11"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_lunar_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_lunar_pill"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:text="16/10 ÂL"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Location (Monochrome Pin) + Yesterday Diff -->
+                <LinearLayout
+                    android:id="@+id/zone_location"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/iv_pin_icon"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:src="@drawable/ic_pin_mono"
+                        android:contentDescription="Vị trí" />
+
+                    <TextView
+                        android:id="@+id/tv_location"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="3dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:shadowColor="#8C000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="3"
+                        android:text="Dương Nội · ↓5° hôm qua"
+                        android:textColor="#E6F0F8FF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Right Column: Hero Weather + Refresh + Condition/HiLo + AQI/Metric Pills -->
+            <LinearLayout
+                android:id="@+id/zone_weather"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:gravity="end"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/iv_weather_icon"
+                        android:layout_width="46dp"
+                        android:layout_height="46dp"
+                        android:src="@drawable/ic_weather_cloudy"
+                        android:contentDescription="Thời tiết" />
+
+                    <TextView
+                        android:id="@+id/tv_temp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="-0.02"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="2"
+                        android:shadowRadius="4"
+                        android:text="20°"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="46sp" />
+
+                    <ImageView
+                        android:id="@+id/btn_refresh"
+                        android:layout_width="25dp"
+                        android:layout_height="25dp"
+                        android:layout_gravity="top"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_refresh_circle"
+                        android:padding="5dp"
+                        android:src="@drawable/ic_refresh_widget"
+                        android:contentDescription="Làm mới" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_condition_hilo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#8C000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:text="Nhiều mây · 17°/23°"
+                    android:textColor="#F2FFFFFF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_aqi_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_aqi_pill"
+                        android:paddingStart="9dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="3dp"
+                        android:text="● AQI 103"
+                        android:textColor="#FFFDBA74"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_secondary_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:background="@drawable/bg_meta_pill"
+                        android:paddingStart="8dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="3dp"
+                        android:text="Ẩm 68%"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- TIER 2: Dual 50/50 Commute Strip (Collapsible / Toggleable) -->
+        <LinearLayout
+            android:id="@+id/zone_commute_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_commute_morning"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_commute_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="5dp"
+                android:text="Sáng 07:30 · 27% Gió lạnh"
+                android:textColor="#F5FFFFFF"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_commute_evening"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_commute_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="5dp"
+                android:text="Chiều 17:30 · 0% Thuận lợi"
+                android:textColor="#F5FFFFFF"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- TIER 3: Unified Glass Dock Forecast Tray (5 Columns, 1-Tap Hourly ⇄ Daily) -->
+        <LinearLayout
+            android:id="@+id/zone_forecast_dock"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_unified_dock"
+            android:orientation="vertical"
+            android:paddingStart="8dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp">
+
+            <!-- Slim Mode Switch Header inside Unified Dock -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="2dp">
+
+                <TextView
+                    android:id="@+id/tv_forecast_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="5 giờ tới"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btn_toggle_forecast"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_forecast_toggle_pill"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
+                    android:text="Giờ ⇄ Ngày"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 5 Forecast Columns -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="3dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/slot_h1"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_active_slot_pill"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="2dp">
+                    <TextView android:id="@+id/tv_h1_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="18h" android:textColor="#FFFFFFFF" android:textSize="10.5sp" android:textStyle="bold" />
+                    <ImageView android:id="@+id/iv_h1_icon" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="1dp" android:src="@drawable/ic_weather_cloudy" android:contentDescription="h1" />
+                    <TextView android:id="@+id/tv_h1_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="20°" android:textColor="#FFFFFFFF" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_h1_rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FFB8EAFF" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="2dp">
+                    <TextView android:id="@+id/tv_h2_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="19h" android:textColor="#D9FFFFFF" android:textSize="10.5sp" android:textStyle="bold" />
+                    <ImageView android:id="@+id/iv_h2_icon" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="1dp" android:src="@drawable/ic_weather_cloudy" android:contentDescription="h2" />
+                    <TextView android:id="@+id/tv_h2_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="20°" android:textColor="#FFFFFFFF" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_h2_rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FFB8EAFF" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="2dp">
+                    <TextView android:id="@+id/tv_h3_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="20h" android:textColor="#D9FFFFFF" android:textSize="10.5sp" android:textStyle="bold" />
+                    <ImageView android:id="@+id/iv_h3_icon" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="1dp" android:src="@drawable/ic_weather_cloudy" android:contentDescription="h3" />
+                    <TextView android:id="@+id/tv_h3_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="19°" android:textColor="#FFFFFFFF" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_h3_rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FFB8EAFF" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="2dp">
+                    <TextView android:id="@+id/tv_h4_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="21h" android:textColor="#D9FFFFFF" android:textSize="10.5sp" android:textStyle="bold" />
+                    <ImageView android:id="@+id/iv_h4_icon" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="1dp" android:src="@drawable/ic_weather_rain" android:contentDescription="h4" />
+                    <TextView android:id="@+id/tv_h4_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="18°" android:textColor="#FFFFFFFF" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_h4_rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10%" android:textColor="#FFB8EAFF" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="2dp">
+                    <TextView android:id="@+id/tv_h5_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="22h" android:textColor="#D9FFFFFF" android:textSize="10.5sp" android:textStyle="bold" />
+                    <ImageView android:id="@+id/iv_h5_icon" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="1dp" android:src="@drawable/ic_weather_moon" android:contentDescription="h5" />
+                    <TextView android:id="@+id/tv_h5_temp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="18°" android:textColor="#FFFFFFFF" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_h5_rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="5%" android:textColor="#FFB8EAFF" android:textSize="10sp" android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

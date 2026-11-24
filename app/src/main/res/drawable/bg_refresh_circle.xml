@@ -1,0 +1,4 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#520E182B" />
+    <stroke android:width="0.8dp" android:color="#66FFFFFF" />
+</shape>

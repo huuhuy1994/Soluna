@@ -1,5 +1,23 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="36dp" android:height="36dp" android:viewportWidth="36" android:viewportHeight="36">
-    <path android:fillColor="#FFD45A" android:pathData="M18,18 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
-    <path android:fillColor="#40FFF5C0" android:pathData="M18,18 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="44dp" android:height="44dp" android:viewportWidth="44" android:viewportHeight="44">
+    <!-- Outer luminous halo -->
+    <path android:pathData="M22,22 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:centerX="22" android:centerY="22" android:gradientRadius="18" android:type="radial">
+                <item android:color="#66FFE588" android:offset="0.4" />
+                <item android:color="#00FFE588" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 3D Amber Sun Sphere -->
+    <path android:pathData="M22,22 m-12,0 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0" android:strokeWidth="0.8" android:strokeColor="#66FFFFFF">
+        <aapt:attr name="android:fillColor">
+            <gradient android:centerX="18" android:centerY="17" android:gradientRadius="16" android:type="radial">
+                <item android:color="#FFF7B8" android:offset="0.0" />
+                <item android:color="#FFC94D" android:offset="0.58" />
+                <item android:color="#F28A2E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

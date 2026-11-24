@@ -1,7 +1,14 @@
 <resources>
     <string name="app_name">Soluna</string>
-    <string name="widget_4x2_label">Soluna 4×2 • Kính lỏng Tiêu chuẩn</string>
+    <string name="widget_5x3_label">Soluna 5×3 • Toàn cảnh Flagship</string>
     <string name="widget_4x3_label">Soluna 4×3 • Dự báo &amp; Ra đường</string>
+    <string name="widget_4x2_label">Soluna 4×2 • Kính lỏng Tiêu chuẩn</string>
     <string name="widget_2x2_label">Soluna 2×2 • Tối giản</string>
     <string name="widget_2x1_label">Soluna 2×1 • Viên thuốc</string>
+    <string name="shortcut_refresh_short">Làm mới</string>
+    <string name="shortcut_refresh_long">Cập nhật Widget ngay</string>
+    <string name="shortcut_lunar_short">Lịch Âm</string>
+    <string name="shortcut_lunar_long">Mở Lịch Âm Việt Nam</string>
+    <string name="shortcut_studio_short">Studio</string>
+    <string name="shortcut_studio_long">Mở Widget Studio</string>
 </resources>
