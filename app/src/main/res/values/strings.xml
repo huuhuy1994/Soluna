@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Soluna</string>
+    <string name="widget_4x2_label">Soluna 4×2 • Kính lỏng Tiêu chuẩn</string>
+    <string name="widget_4x3_label">Soluna 4×3 • Dự báo &amp; Ra đường</string>
+    <string name="widget_2x2_label">Soluna 2×2 • Tối giản</string>
+    <string name="widget_2x1_label">Soluna 2×1 • Viên thuốc</string>
+</resources>

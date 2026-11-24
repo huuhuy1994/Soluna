@@ -1,0 +1,10 @@
+<resources>
+    <color name="soluna_azure_start">#33B6FF</color>
+    <color name="soluna_azure_end">#185ADB</color>
+    <color name="soluna_dark_start">#1A2338</color>
+    <color name="soluna_dark_end">#0B0F1A</color>
+    <color name="soluna_frosted_start">#E6F4FF</color>
+    <color name="soluna_frosted_end">#B9DCFF</color>
+    <color name="soluna_white">#FFFFFFFF</color>
+    <color name="soluna_text_secondary">#D9FFFFFF</color>
+</resources>

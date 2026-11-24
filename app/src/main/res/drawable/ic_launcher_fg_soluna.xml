@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Silver Crescent Moon (Luna) -->
+    <path
+        android:fillColor="#F0F6FF"
+        android:fillAlpha="0.92"
+        android:pathData="M73.5,31.5 C69.2,32.6 66.8,37.1 68.1,41.3 C69.4,45.5 73.9,47.8 78.1,46.4 C75.2,48.5 71.1,48.6 68.0,46.3 C64.2,43.4 63.5,38.0 66.3,34.2 C68.1,31.8 70.9,30.9 73.5,31.5 Z" />
+
+    <!-- Warm Amber 3D Sun (Sol) -->
+    <path android:pathData="M46,52 m-15,0 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="42"
+                android:centerY="46"
+                android:gradientRadius="19"
+                android:type="radial">
+                <item android:color="#FFF3A8" android:offset="0.0" />
+                <item android:color="#FFBE4F" android:offset="0.65" />
+                <item android:color="#F28A2E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Frosted Liquid Glass Cloud -->
+    <path
+        android:pathData="M34,74 L72,74 C78.6,74 84,68.6 84,62 C84,56.0 79.5,51.0 73.7,50.2 C72.1,43.1 65.8,38 58.2,38 C51.0,38 45.0,42.8 43.0,49.4 C41.9,49.1 40.7,49 39.5,49 C32.6,49 27,54.6 27,61.5 C27,68.4 30.2,74 34,74 Z"
+        android:strokeWidth="1.4"
+        android:strokeColor="#E8FFFFFF">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="38"
+                android:endX="54"
+                android:endY="75"
+                android:type="linear">
+                <item android:color="#D9FFFFFF" android:offset="0.0" />
+                <item android:color="#99DCF0FF" android:offset="0.6" />
+                <item android:color="#73A8D4FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

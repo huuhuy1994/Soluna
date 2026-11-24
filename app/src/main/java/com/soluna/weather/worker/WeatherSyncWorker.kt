@@ -1,0 +1,72 @@
+package com.soluna.weather.worker
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.soluna.weather.data.repository.WeatherRepository
+import com.soluna.weather.widget.WidgetRenderer
+import java.util.concurrent.TimeUnit
+
+class WeatherSyncWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val repo = WeatherRepository(applicationContext)
+        val settings = repo.getSettings()
+        val force = inputData.getBoolean(KEY_FORCE, false)
+
+        val result = repo.refreshWeather(forceNetwork = force)
+        val snapshot = result.getOrNull() ?: repo.getSmartCachedWeather()
+
+        WidgetRenderer.updateAllWidgets(applicationContext, snapshot, settings)
+
+        if (snapshot != null) {
+            NotificationHelper.evaluateEarlyAlerts(applicationContext, snapshot, settings, repo.storage)
+            NotificationHelper.updateStatusBarTemperature(
+                applicationContext, snapshot, settings.statusBarTempEnabled
+            )
+        }
+        return Result.success()
+    }
+
+    companion object {
+        private const val UNIQUE_PERIODIC = "soluna_weather_periodic"
+        private const val UNIQUE_IMMEDIATE = "soluna_weather_immediate"
+        const val KEY_FORCE = "force_network"
+
+        fun schedulePeriodic(context: Context, intervalMinutes: Int) {
+            val safeMinutes = intervalMinutes.coerceAtLeast(15).toLong()
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = PeriodicWorkRequestBuilder<WeatherSyncWorker>(safeMinutes, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_PERIODIC,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                req
+            )
+        }
+
+        fun enqueueImmediate(context: Context, forceNetwork: Boolean = true) {
+            val req = OneTimeWorkRequestBuilder<WeatherSyncWorker>()
+                .setInputData(androidx.work.workDataOf(KEY_FORCE to forceNetwork))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_IMMEDIATE,
+                ExistingWorkPolicy.REPLACE,
+                req
+            )
+        }
+    }
+}

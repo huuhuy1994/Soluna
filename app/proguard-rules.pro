@@ -1,0 +1,3 @@
+-keep class com.soluna.weather.data.model.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*

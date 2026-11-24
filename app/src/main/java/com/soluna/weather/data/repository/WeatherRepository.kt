@@ -1,0 +1,95 @@
+package com.soluna.weather.data.repository
+
+import android.content.Context
+import com.soluna.weather.data.local.SolunaStorage
+import com.soluna.weather.data.model.SavedLocation
+import com.soluna.weather.data.model.SolunaSettings
+import com.soluna.weather.data.model.WeatherSnapshot
+import com.soluna.weather.data.remote.WeatherApiClient
+import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.util.LocationHelper
+
+class WeatherRepository(
+    private val context: Context,
+    val storage: SolunaStorage = SolunaStorage(context),
+    private val api: WeatherApiClient = WeatherApiClient()
+) {
+
+    fun getSettings(): SolunaSettings = storage.loadSettings()
+
+    fun updateSettings(transform: (SolunaSettings) -> SolunaSettings): SolunaSettings {
+        val updated = transform(storage.loadSettings())
+        storage.saveSettings(updated)
+        return updated
+    }
+
+    fun getSmartCachedWeather(): WeatherSnapshot? {
+        val settings = storage.loadSettings()
+        val active = settings.currentLocation()
+        val cached = storage.loadCachedWeather(active.id) ?: storage.loadLastActiveWeather()
+        return cached?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
+    }
+
+    suspend fun refreshWeather(forceNetwork: Boolean = true): Result<WeatherSnapshot> {
+        val settings = storage.loadSettings()
+        if (!forceNetwork && WeatherAnalyzer.isQuietHoursNow(settings)) {
+            val cached = getSmartCachedWeather()
+            if (cached != null) return Result.success(cached)
+        }
+
+        var targetLocation = settings.currentLocation()
+        if (settings.useGpsLocation && targetLocation.isGps) {
+            LocationHelper.getBestKnownLocation(context)?.let { loc ->
+                val resolvedName = LocationHelper.resolveLocationName(context, loc.latitude, loc.longitude)
+                    ?: api.reverseGeocodeNominatim(loc.latitude, loc.longitude)
+                    ?: targetLocation.name
+                targetLocation = targetLocation.copy(
+                    name = resolvedName,
+                    latitude = loc.latitude,
+                    longitude = loc.longitude
+                )
+            }
+        }
+
+        return runCatching {
+            val fresh = api.fetchFullWeather(targetLocation, settings.waqiToken)
+            storage.saveCachedWeather(fresh)
+            fresh
+        }.recoverCatching { err ->
+            getSmartCachedWeather() ?: throw err
+        }
+    }
+
+    suspend fun searchCity(query: String): List<SavedLocation> = api.searchLocations(query)
+
+    suspend fun detectAndPinGpsLocation(): SavedLocation? {
+        val loc = LocationHelper.getBestKnownLocation(context) ?: return null
+        val name = LocationHelper.resolveLocationName(context, loc.latitude, loc.longitude)
+            ?: api.reverseGeocodeNominatim(loc.latitude, loc.longitude)
+            ?: "Vị trí hiện tại"
+        val gpsSaved = SavedLocation(
+            id = "gps_current",
+            name = name,
+            adminArea = "Định vị GPS",
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            isGps = true
+        )
+        updateSettings { s ->
+            val filtered = s.savedLocations.filterNot { it.isGps }
+            s.copy(
+                savedLocations = listOf(gpsSaved) + filtered,
+                activeLocationIndex = 0,
+                useGpsLocation = true
+            )
+        }
+        return gpsSaved
+    }
+
+    fun cycleNextLocation(): SolunaSettings {
+        return updateSettings { s ->
+            if (s.savedLocations.size <= 1) s
+            else s.copy(activeLocationIndex = (s.activeLocationIndex + 1) % s.savedLocations.size)
+        }
+    }
+}
