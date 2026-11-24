@@ -56,6 +56,7 @@ data class WidgetStyleConfig(
     fun safeCornerDp(): Int = if (cornerRadiusDp <= 0) 28 else cornerRadiusDp.coerceIn(14, 34)
     fun safeFontScale(): Float = if (fontScale <= 0.1f) 1.0f else fontScale.coerceIn(0.85f, 1.20f)
     fun safeShadow(): Float = textShadowStrength.coerceIn(0f, 1f)
+    fun shadowStrength(): Float = safeShadow()
 }
 
 data class SolunaSettings(

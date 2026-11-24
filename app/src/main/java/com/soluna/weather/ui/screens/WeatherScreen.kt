@@ -109,7 +109,7 @@ fun WeatherScreen(
     val weather = state.weather
     val today = remember { LocalDate.now() }
     val lunarToday = remember(today) { LunarCalendarEngine.convertSolarToLunar(today) }
-    val upcomingEvents = remember(today, state.settings.lunarEvents) {
+    val upcomingEvents = remember(today, state.settings.safeLunarEvents()) {
         LunarCalendarEngine.findUpcomingLunarEvents(today, state.settings.safeLunarEvents(), 7)
     }
 

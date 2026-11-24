@@ -71,7 +71,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var waqiInput by remember(settings.waqiToken) { mutableStateOf(settings.safeWaqiToken()) }
+    var waqiInput by remember(settings.safeWaqiToken()) { mutableStateOf(settings.safeWaqiToken()) }
     var resumeTrigger by remember { mutableIntStateOf(0) }
     var showClockPicker by remember { mutableStateOf(false) }
     var expandAlertThresholds by remember { mutableStateOf(false) }

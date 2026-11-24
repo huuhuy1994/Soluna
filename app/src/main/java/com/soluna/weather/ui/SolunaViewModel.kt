@@ -85,11 +85,11 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addAndSelectLocation(loc: SavedLocation) {
         val updated = repo.updateSettings { s ->
-            val existsIdx = s.savedLocations.indexOfFirst { it.id == loc.id }
+            val existsIdx = s.safeLocations().indexOfFirst { it.id == loc.id }
             if (existsIdx >= 0) {
                 s.copy(activeLocationIndex = existsIdx)
             } else {
-                val newList = s.savedLocations + loc
+                val newList = s.safeLocations() + loc
                 s.copy(savedLocations = newList, activeLocationIndex = newList.lastIndex)
             }
         }
@@ -99,7 +99,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectLocationIndex(index: Int) {
         val updated = repo.updateSettings { s ->
-            s.copy(activeLocationIndex = index.coerceIn(0, (s.savedLocations.size - 1).coerceAtLeast(0)))
+            s.copy(activeLocationIndex = index.coerceIn(0, (s.safeLocations().size - 1).coerceAtLeast(0)))
         }
         _uiState.value = _uiState.value.copy(settings = updated)
         refreshWeather(force = true)
@@ -107,9 +107,9 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeLocation(index: Int) {
         val updated = repo.updateSettings { s ->
-            if (s.savedLocations.size <= 1) s
+            if (s.safeLocations().size <= 1) s
             else {
-                val mutable = s.savedLocations.toMutableList()
+                val mutable = s.safeLocations().toMutableList()
                 mutable.removeAt(index)
                 s.copy(
                     savedLocations = mutable,
@@ -139,7 +139,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateWidgetStyle(transform: (WidgetStyleConfig) -> WidgetStyleConfig) {
-        val updated = repo.updateSettings { s -> s.copy(widgetStyle = transform(s.widgetStyle)) }
+        val updated = repo.updateSettings { s -> s.copy(widgetStyle = transform(s.safeWidgetStyle())) }
         _uiState.value = _uiState.value.copy(settings = updated)
     }
 
@@ -175,14 +175,14 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             remindDaysBefore = remindBefore.coerceIn(0, 7),
             note = note.trim()
         )
-        updateSettings { s -> s.copy(lunarEvents = s.lunarEvents + newEv) }
+        updateSettings { s -> s.copy(lunarEvents = s.safeLunarEvents() + newEv) }
     }
 
     fun updateLunarEvent(id: String, title: String, day: Int, month: Int, remindBefore: Int, note: String) {
         if (title.isBlank()) return
         updateSettings { s ->
             s.copy(
-                lunarEvents = s.lunarEvents.map { ev ->
+                lunarEvents = s.safeLunarEvents().map { ev ->
                     if (ev.id == id) ev.copy(
                         title = title.trim(),
                         lunarDay = day.coerceIn(1, 30),
@@ -196,7 +196,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteLunarEvent(id: String) {
-        updateSettings { s -> s.copy(lunarEvents = s.lunarEvents.filterNot { it.id == id }) }
+        updateSettings { s -> s.copy(lunarEvents = s.safeLunarEvents().filterNot { it.id == id }) }
     }
 
     fun exportBackupJson(): String = repo.storage.exportBackupJson()

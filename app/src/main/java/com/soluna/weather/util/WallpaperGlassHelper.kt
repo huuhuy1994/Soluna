@@ -33,7 +33,7 @@ object WallpaperGlassHelper {
 
         // Pure Floating Text (0% frame background, only ultra-soft legibility vignette if shadow > 0.25)
         if (effectiveMode == GlassSurfaceMode.PURE_FLOATING) {
-            val shadowStrength = style.shadowStrength()
+            val shadowStrength = style.safeShadow()
             if (shadowStrength > 0.25f) {
                 val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
@@ -76,7 +76,7 @@ object WallpaperGlassHelper {
         canvas.drawRoundRect(rect, radius, radius, glowPaint)
 
         // 2.5 Adaptive Contrast Backing controlled by textShadowStrength
-        val shadowBoost = ((style.shadowStrength() - 0.5f) * 68f).toInt()
+        val shadowBoost = ((style.safeShadow() - 0.5f) * 68f).toInt()
         if (shadowBoost > 0) {
             val contrastPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
