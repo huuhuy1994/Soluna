@@ -57,6 +57,7 @@ object WidgetRenderer {
                 mgr.updateAppWidget(id, rv)
             }
         }
+        CalendarWidgetRenderer.updateAllCalendarWidgets(context, snapshot, settings)
     }
 
     private fun setViewSizeDp(rv: RemoteViews, viewId: Int, widthDp: Float, heightDp: Float, density: Float) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.ui.SolunaViewModel
 import com.soluna.weather.ui.components.FloatingGlassDock
 import com.soluna.weather.ui.components.LiveAtmosphericCanvas
@@ -112,6 +113,14 @@ private fun SolunaRoot(
     ) { perms ->
         if (perms.values.any { it }) {
             viewModel.detectGpsLocation()
+        }
+    }
+
+    val calendarPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms.values.all { it }) {
+            viewModel.syncGoogleCalendarNow()
         }
     }
 
@@ -195,6 +204,22 @@ private fun SolunaRoot(
 
                 1 -> LunarCalendarScreen(
                     events = state.settings.safeLunarEvents(),
+                    weekStartsSunday = state.settings.weekStartsSunday,
+                    googleSyncEnabled = state.settings.googleCalendarSyncEnabled,
+                    googleUpcomingEvents = state.googleUpcomingEvents,
+                    isSyncingCalendar = state.isSyncingCalendar,
+                    onSyncGoogleCalendar = {
+                        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
+                            viewModel.syncGoogleCalendarNow()
+                        } else {
+                            calendarPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CALENDAR,
+                                    Manifest.permission.WRITE_CALENDAR
+                                )
+                            )
+                        }
+                    },
                     onAddEvent = viewModel::addLunarEvent,
                     onEditEvent = viewModel::updateLunarEvent,
                     onDeleteEvent = viewModel::deleteLunarEvent
@@ -208,6 +233,31 @@ private fun SolunaRoot(
 
                 else -> SettingsScreen(
                     settings = state.settings,
+                    googleCalendars = state.googleCalendars,
+                    isSyncingCalendar = state.isSyncingCalendar,
+                    onRefreshGoogleCalendars = viewModel::refreshGoogleCalendarState,
+                    onToggleGoogleCalendarId = viewModel::toggleSelectedGoogleCalendar,
+                    onCleanupSolunaGoogleEvents = viewModel::cleanupAllSolunaGoogleEvents,
+                    onSyncGoogleCalendarNow = {
+                        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
+                            viewModel.syncGoogleCalendarNow()
+                        } else {
+                            calendarPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CALENDAR,
+                                    Manifest.permission.WRITE_CALENDAR
+                                )
+                            )
+                        }
+                    },
+                    onRequestCalendarPerm = {
+                        calendarPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CALENDAR,
+                                Manifest.permission.WRITE_CALENDAR
+                            )
+                        )
+                    },
                     onUpdateSettings = viewModel::updateSettings,
                     onRefreshWeather = { viewModel.refreshWeather(force = true) },
                     onSwitchIcon = viewModel::switchAppIcon,

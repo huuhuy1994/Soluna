@@ -20,10 +20,16 @@ class SolunaApp : Application() {
         WeatherSyncWorker.schedulePeriodic(this, settings.refreshIntervalMinutes)
 
         unlockReceiver = ScreenUnlockReceiver()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
-            IntentFilter(Intent.ACTION_USER_PRESENT),
+            filter,
             ContextCompat.RECEIVER_EXPORTED
         )
     }

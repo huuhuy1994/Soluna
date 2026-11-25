@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -62,7 +64,12 @@ import com.soluna.weather.widget.SolunaWidget2x1Provider
 import com.soluna.weather.widget.SolunaWidget2x2Provider
 import com.soluna.weather.widget.SolunaWidget4x2Provider
 import com.soluna.weather.widget.SolunaWidget4x3Provider
+import com.soluna.weather.widget.SolunaLunarWidget2x2Provider
+import com.soluna.weather.widget.SolunaLunarWidget4x2Provider
+import com.soluna.weather.widget.SolunaMonthWidget4x3Provider
+import com.soluna.weather.widget.SolunaMonthWidget5x3Provider
 import com.soluna.weather.widget.SolunaWidget5x3Provider
+import java.time.YearMonth
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
@@ -77,7 +84,7 @@ fun WidgetStudioScreen(
     val style = state.settings.safeWidgetStyle()
     var previewTab by remember { mutableIntStateOf(0) }
     var studioSubTab by remember { mutableIntStateOf(0) }
-    val sizes = listOf("5×3", "4×3", "4×2", "2×2", "2×1")
+    val sizes = listOf("5×3", "4×3", "4×2", "2×2", "2×1", "ÂL 2×2", "ÂL 4×2", "Tháng 4×3", "Tháng 5×3")
     val subTabs = listOf("Kính", "Chữ & Icon", "Nội dung")
 
     val today = remember { LocalDate.now() }
@@ -173,7 +180,11 @@ fun WidgetStudioScreen(
                             1 -> SolunaWidget4x3Provider::class.java
                             2 -> SolunaWidget4x2Provider::class.java
                             3 -> SolunaWidget2x2Provider::class.java
-                            else -> SolunaWidget2x1Provider::class.java
+                            4 -> SolunaWidget2x1Provider::class.java
+                            5 -> SolunaLunarWidget2x2Provider::class.java
+                            6 -> SolunaLunarWidget4x2Provider::class.java
+                            7 -> SolunaMonthWidget4x3Provider::class.java
+                            else -> SolunaMonthWidget5x3Provider::class.java
                         }
                         if (mgr.isRequestPinAppWidgetSupported) {
                             mgr.requestPinAppWidget(ComponentName(context, cls), null, null)
@@ -188,20 +199,20 @@ fun WidgetStudioScreen(
             }
         }
 
-        Row(
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            sizes.forEachIndexed { idx, label ->
+            items(sizes.indices.toList()) { idx ->
+                val label = sizes[idx]
                 val selected = previewTab == idx
                 Box(
                     modifier = Modifier
-                        .weight(1f)
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (selected) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.14f))
                         .clickable { previewTab = idx }
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -265,7 +276,7 @@ fun WidgetStudioScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(if (previewTab == 3) 0.56f else if (previewTab == 4) 0.82f else 1f)
+                    .fillMaxWidth(if (previewTab == 3 || previewTab == 5) 0.56f else if (previewTab == 4) 0.82f else 1f)
                     .clip(previewShape)
                     .background(previewBrush)
                     .then(
@@ -503,7 +514,7 @@ fun WidgetStudioScreen(
                         }
                     }
 
-                    else -> {
+                    4 -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size((24f * wScale).dp))
                             Spacer(Modifier.width(8.dp))
@@ -512,6 +523,99 @@ fun WidgetStudioScreen(
                             Column {
                                 Text(lunar.shortLabel(), color = primaryInk, fontSize = (11.5f * mScale).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 Text("● AQI $aqiVal · $locName", color = if (isLightSurface) secondaryInk else Color(aqiColor), fontSize = (9.5f * mScale).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+
+                    5 -> {
+                        // Standalone Lunar 2x2 Preview
+                        val goldInk = if (isLightSurface) Color(0xFFB45309) else Color(0xFFFFD86B)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("$wd, ${today.dayOfMonth}/${today.monthValue}", color = secondaryInk, fontSize = (10.5f * mScale).sp, fontWeight = FontWeight.Bold)
+                            Text("${lunar.day}/${lunar.month}", color = if (lunar.isSpecialDay()) goldInk else primaryInk, fontSize = (30f * cScale).sp, fontWeight = FontWeight.Medium)
+                            Text("${lunar.canChiDay} · ☾ ${lunar.moonIlluminationPercent}%", color = secondaryInk, fontSize = (10f * mScale).sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(pillBg).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                Text("● Tiết ${lunar.solarTerm}", color = primaryInk, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    6 -> {
+                        // Standalone Lunar 4x2 Preview
+                        val goldInk = if (isLightSurface) Color(0xFFB45309) else Color(0xFFFFD86B)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column {
+                                    Text("$wd, ${today.dayOfMonth}/${today.monthValue}/${today.year}", color = secondaryInk, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("${lunar.day}/${lunar.month} ÂL", color = if (lunar.isSpecialDay()) goldInk else primaryInk, fontSize = (28f * cScale).sp, fontWeight = FontWeight.Medium)
+                                    Text("Năm ${lunar.canChiYear}", color = mutedInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("☾ ${lunar.moonIlluminationPercent}% · ${lunar.moonPhaseName}", color = goldInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text("Ngày ${lunar.canChiDay} · Tháng ${lunar.canChiMonth}", color = primaryInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Tiết ${lunar.solarTerm}", color = secondaryInk, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(commuteBg).padding(horizontal = 8.dp, vertical = 3.5.dp)) {
+                                Text("● Tiết ${lunar.solarTerm} · Đồng bộ Lịch Google sẵn sàng", color = primaryInk, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // Full Month Calendar 4x3 (7) & 5x3 (8) Live Preview
+                        val is5x3Month = previewTab == 8
+                        val goldInk = if (isLightSurface) Color(0xFFB45309) else Color(0xFFFFD86B)
+                        val blueInk = if (isLightSurface) Color(0xFF0284C7) else Color(0xFF53CCF8)
+                        val ym = YearMonth.now()
+                        val weekHeaders = if (state.settings.weekStartsSunday) listOf("CN", "T2", "T3", "T4", "T5", "T6", "T7") else listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+                        val firstOfMonth = ym.atDay(1)
+                        val startOffset = if (state.settings.weekStartsSunday) firstOfMonth.dayOfWeek.value % 7 else firstOfMonth.dayOfWeek.value - 1
+                        val daysInMonth = ym.lengthOfMonth()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tháng ${ym.monthValue}/${ym.year} · Tháng ${lunar.month} ÂL", color = primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("‹   ›", color = secondaryInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                weekHeaders.forEach { h ->
+                                    Text(h, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, color = if (h == "CN") goldInk else mutedInk, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            for (row in 0 until 5) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    for (col in 0 until 7) {
+                                        val dn = row * 7 + col - startOffset + 1
+                                        if (dn in 1..daysInMonth) {
+                                            val d = ym.atDay(dn)
+                                            val ld = LunarCalendarEngine.convertSolarToLunar(d)
+                                            val isTodayCell = d == today
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(if (isTodayCell) Color(0x4D53CCF8) else Color.Transparent)
+                                                    .padding(vertical = 1.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text("$dn", color = primaryInk, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                                Text(if (ld.day == 1) "1/${ld.month}" else "${ld.day}", color = if (ld.isSpecialDay()) goldInk else mutedInk, fontSize = 7.sp)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(4.dp)) {
+                                                    if (ld.isSpecialDay()) Box(Modifier.size(3.5.dp).clip(CircleShape).background(goldInk))
+                                                    if (isTodayCell) Box(Modifier.size(3.5.dp).clip(CircleShape).background(blueInk))
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                            if (is5x3Month && style.isMonthSummaryShown()) {
+                                Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(commuteBg).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                    Text("● Hôm nay · ${lunar.shortLabel()} · Tiết ${lunar.solarTerm}", color = primaryInk, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -778,10 +882,16 @@ fun WidgetStudioScreen(
                                     onUpdateStyle { it.copy(showCommuteBanner = !it.showCommuteBanner) }
                                 }
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                ToggleChip("Tóm tắt lịch tháng", style.isMonthSummaryShown(), Modifier.weight(1f)) {
+                                    onUpdateStyle { it.copy(showMonthBottomSummary = !it.isMonthSummaryShown()) }
+                                }
                                 ToggleChip("Tia UV", style.showUvIndex, Modifier.weight(1f)) {
                                     onUpdateStyle { it.copy(showUvIndex = !it.showUvIndex) }
                                 }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Dự báo mặc định:", color = Color.White.copy(alpha = 0.82f), fontSize = 11.5.sp, modifier = Modifier.weight(1f))
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)

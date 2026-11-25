@@ -36,8 +36,24 @@ abstract class BaseSolunaWidgetProvider : AppWidgetProvider() {
             WidgetRenderer.ACTION_TOGGLE_FORECAST_MODE -> {
                 val repo = WeatherRepository(context)
                 val updated = repo.toggleWidgetForecastMode()
-                // Instant zero-latency update straight from local 48h/7d cache!
                 WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(), updated)
+            }
+            CalendarWidgetRenderer.ACTION_MONTH_PREV -> {
+                val repo = WeatherRepository(context)
+                val nextOffset = repo.storage.getMonthWidgetOffset() - 1
+                repo.storage.setMonthWidgetOffset(nextOffset)
+                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
+            }
+            CalendarWidgetRenderer.ACTION_MONTH_NEXT -> {
+                val repo = WeatherRepository(context)
+                val nextOffset = repo.storage.getMonthWidgetOffset() + 1
+                repo.storage.setMonthWidgetOffset(nextOffset)
+                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
+            }
+            CalendarWidgetRenderer.ACTION_MONTH_TODAY -> {
+                val repo = WeatherRepository(context)
+                repo.storage.setMonthWidgetOffset(0)
+                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
             }
         }
     }

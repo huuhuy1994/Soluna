@@ -3,6 +3,8 @@ package com.soluna.weather.data.local
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.reflect.TypeToken
+import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.SolunaBackupPayload
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
@@ -39,9 +41,27 @@ class SolunaStorage(context: Context) {
         return runCatching { gson.fromJson(raw, WeatherSnapshot::class.java) }.getOrNull()
     }
 
+    fun saveCachedGoogleEvents(events: List<GoogleUpcomingCalendarItem>) {
+        prefs.edit().putString(KEY_GOOGLE_EVENTS, gson.toJson(events)).apply()
+    }
+
+    fun loadCachedGoogleEvents(): List<GoogleUpcomingCalendarItem> {
+        val raw = prefs.getString(KEY_GOOGLE_EVENTS, null) ?: return emptyList()
+        val type = object : TypeToken<List<GoogleUpcomingCalendarItem>>() {}.type
+        return runCatching { gson.fromJson<List<GoogleUpcomingCalendarItem>>(raw, type) }
+            .getOrNull()
+            .orEmpty()
+    }
+
+    fun getMonthWidgetOffset(): Int = prefs.getInt(KEY_MONTH_OFFSET, 0)
+
+    fun setMonthWidgetOffset(offset: Int) {
+        prefs.edit().putInt(KEY_MONTH_OFFSET, offset.coerceIn(-24, 24)).apply()
+    }
+
     fun exportBackupJson(): String {
         val payload = SolunaBackupPayload(
-            version = 4,
+            version = 13,
             exportedAtMillis = System.currentTimeMillis(),
             settings = loadSettings()
         )
@@ -73,6 +93,8 @@ class SolunaStorage(context: Context) {
         private const val KEY_SETTINGS = "soluna_settings"
         private const val KEY_CACHE_PREFIX = "weather_cache_"
         private const val KEY_LAST_ACTIVE_CACHE = "weather_last_active"
+        private const val KEY_GOOGLE_EVENTS = "google_events_cache"
+        private const val KEY_MONTH_OFFSET = "month_widget_offset"
         private const val KEY_LAST_ALERT_TS = "last_alert_ts"
         private const val KEY_LAST_BRIEF_DATE = "last_brief_date"
     }

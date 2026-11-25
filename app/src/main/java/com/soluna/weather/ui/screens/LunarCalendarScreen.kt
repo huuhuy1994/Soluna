@@ -15,17 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,8 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
+import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.LunarEvent
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.ui.components.LiquidGlassCard
@@ -55,6 +60,11 @@ import java.time.YearMonth
 @Composable
 fun LunarCalendarScreen(
     events: List<LunarEvent>,
+    weekStartsSunday: Boolean = false,
+    googleSyncEnabled: Boolean = false,
+    googleUpcomingEvents: List<GoogleUpcomingCalendarItem> = emptyList(),
+    isSyncingCalendar: Boolean = false,
+    onSyncGoogleCalendar: () -> Unit = {},
     onAddEvent: (String, Int, Int, Int, String) -> Unit,
     onEditEvent: (String, String, Int, Int, Int, String) -> Unit,
     onDeleteEvent: (String) -> Unit
@@ -63,19 +73,23 @@ fun LunarCalendarScreen(
     var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(today) }
     var showAddEventDialog by remember { mutableStateOf(false) }
+    var prefillNewEvent by remember { mutableStateOf<LunarEvent?>(null) }
     var editingEvent by remember { mutableStateOf<LunarEvent?>(null) }
     var showConverterDialog by remember { mutableStateOf(false) }
 
     val selectedLunar = remember(selectedDate) { LunarCalendarEngine.convertSolarToLunar(selectedDate) }
     val upcoming = remember(today, events) { LunarCalendarEngine.findUpcomingLunarEvents(today, events, 60) }
+    val googleDatesSet = remember(googleUpcomingEvents) {
+        googleUpcomingEvents.map { GoogleCalendarSyncManager.toLocalDate(it) }.toSet()
+    }
     val isBrowsingOtherMonth = visibleMonth != YearMonth.now() || selectedDate != today
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Row(
@@ -85,27 +99,41 @@ fun LunarCalendarScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Lịch Âm Việt Nam (GMT+7)",
+                        text = "Lịch Âm Việt Nam",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "100% ngoại tuyến • Can Chi, 24 Tiết khí & Giờ Hoàng Đạo",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 12.sp
+                        text = "GMT+7 ngoại tuyến · Can Chi & Lịch Google",
+                        color = Color.White.copy(alpha = 0.76f),
+                        fontSize = 11.5.sp
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
-                        .clickable { showConverterDialog = true }
-                        .padding(horizontal = 11.dp, vertical = 7.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Đổi ngày", tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Đổi ngày", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (googleSyncEnabled) Color(0xFF53CCF8).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.16f))
+                            .clickable { onSyncGoogleCalendar() }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Sync, contentDescription = "Đồng bộ Google", tint = Color.White, modifier = Modifier.size(15.dp))
+                            Text(if (isSyncingCalendar) "Đang..." else "Google", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .clickable { showConverterDialog = true }
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Đổi ngày", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("Đổi ngày", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -114,7 +142,7 @@ fun LunarCalendarScreen(
         // Selected Day Lunar Detail Card
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -166,15 +194,29 @@ fun LunarCalendarScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x4053CCF8))
+                                .background(Color(0x44FFD45A))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text("Sự kiện của bạn: ${ev.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("● Sự kiện ÂL: ${ev.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    val matchedGoogle = googleUpcomingEvents.filter {
+                        GoogleCalendarSyncManager.toLocalDate(it) == selectedDate
+                    }
+                    matchedGoogle.forEach { g ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x3D53CCF8))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("● Lịch Google: ${g.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     Text(
-                        text = "Năm ${selectedLunar.canChiYear} • Tháng ${selectedLunar.canChiMonth} • Ngày ${selectedLunar.canChiDay}",
+                        text = "Năm ${selectedLunar.canChiYear} · Tháng ${selectedLunar.canChiMonth} · Ngày ${selectedLunar.canChiDay}",
                         color = Color.White.copy(alpha = 0.92f),
                         fontSize = 13.sp
                     )
@@ -185,15 +227,15 @@ fun LunarCalendarScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Giờ Hoàng Đạo: ${selectedLunar.hoangDaoHours.joinToString(" • ")}",
+                        text = "Giờ Hoàng Đạo: ${selectedLunar.hoangDaoHours.joinToString(" · ")}",
                         color = Color.White.copy(alpha = 0.82f),
-                        fontSize = 12.sp
+                        fontSize = 11.5.sp
                     )
                 }
             }
         }
 
-        // Monthly Calendar Grid with Custom Event Dots + Explicit "Hôm nay" Pill
+        // Monthly Calendar Grid with Dual-Color Dots (Gold = Lunar, Blue = Google) & T2/CN Start
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -232,14 +274,18 @@ fun LunarCalendarScreen(
                         }
                     }
 
-                    val headers = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+                    val headers = if (weekStartsSunday) {
+                        listOf("CN", "T2", "T3", "T4", "T5", "T6", "T7")
+                    } else {
+                        listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+                    }
                     Row(modifier = Modifier.fillMaxWidth()) {
                         headers.forEach { h ->
                             Text(
                                 text = h,
                                 modifier = Modifier.weight(1f),
                                 textAlign = TextAlign.Center,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = if (h == "CN") Color(0xFFFFD86B) else Color.White.copy(alpha = 0.72f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -247,7 +293,11 @@ fun LunarCalendarScreen(
                     }
 
                     val firstDay = visibleMonth.atDay(1)
-                    val offset = firstDay.dayOfWeek.value - 1
+                    val offset = if (weekStartsSunday) {
+                        firstDay.dayOfWeek.value % 7
+                    } else {
+                        firstDay.dayOfWeek.value - 1
+                    }
                     val daysInMonth = visibleMonth.lengthOfMonth()
                     val totalCells = ((offset + daysInMonth + 6) / 7) * 7
 
@@ -268,6 +318,7 @@ fun LunarCalendarScreen(
                                     val hasCustomEvent = !lunar.isLeapMonth && events.any {
                                         it.lunarDay == lunar.day && it.lunarMonth == lunar.month
                                     }
+                                    val hasGoogleEvent = googleSyncEnabled && d in googleDatesSet
 
                                     Column(
                                         modifier = Modifier
@@ -281,7 +332,7 @@ fun LunarCalendarScreen(
                                                 }
                                             )
                                             .then(
-                                                if (isToday) Modifier.border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                                if (isToday) Modifier.border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                                                 else Modifier
                                             )
                                             .clickable { selectedDate = d }
@@ -301,15 +352,89 @@ fun LunarCalendarScreen(
                                             fontWeight = if (isSpecial) FontWeight.Bold else FontWeight.Normal
                                         )
                                         Spacer(Modifier.height(2.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(if (hasCustomEvent) Color(0xFFFFD86B) else Color.Transparent)
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.height(6.dp)
+                                        ) {
+                                            if (hasCustomEvent) {
+                                                Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFFD86B)))
+                                            }
+                                            if (hasGoogleEvent) {
+                                                Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF53CCF8)))
+                                            }
+                                        }
                                     }
                                 } else {
                                     Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    // Legend for 2-color dots
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFD86B)))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sự kiện ÂL", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF53CCF8)))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lịch Google", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+                    }
+                }
+            }
+        }
+
+        // Google Upcoming Events with 1-Tap "+ ÂL" Converter
+        if (googleSyncEnabled && googleUpcomingEvents.isNotEmpty()) {
+            item {
+                LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Lịch Google sắp tới (Chạm +ÂL để lưu lặp âm lịch)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        googleUpcomingEvents.take(6).forEach { g ->
+                            val gSolar = GoogleCalendarSyncManager.toLocalDate(g)
+                            val gLunar = LunarCalendarEngine.convertSolarToLunar(gSolar)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(g.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${GoogleCalendarSyncManager.formatEventTimeShort(g)} · ${gLunar.shortLabel()}",
+                                        color = Color(0xFF9BDFFF),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(Color(0x40FFD86B))
+                                        .clickable {
+                                            prefillNewEvent = LunarEvent(
+                                                id = "",
+                                                title = g.title,
+                                                lunarDay = gLunar.day,
+                                                lunarMonth = gLunar.month,
+                                                remindDaysBefore = 3,
+                                                note = g.location.ifBlank { "Chuyển từ Lịch Google" }
+                                            )
+                                            showAddEventDialog = true
+                                        }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) {
+                                    Text("+ ÂL", color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -335,12 +460,15 @@ fun LunarCalendarScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Chạm vào sự kiện để sửa • Tự đếm ngược lên Widget",
+                                text = "Tự đếm ngược lên Widget & đồng bộ Lịch Google",
                                 color = Color.White.copy(alpha = 0.75f),
                                 fontSize = 11.sp
                             )
                         }
-                        IconButton(onClick = { showAddEventDialog = true }) {
+                        IconButton(onClick = {
+                            prefillNewEvent = null
+                            showAddEventDialog = true
+                        }) {
                             Icon(Icons.Rounded.Add, contentDescription = "Thêm sự kiện", tint = Color.White)
                         }
                     }
@@ -367,7 +495,7 @@ fun LunarCalendarScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(ev.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "Ngày ${ev.lunarDay}/${ev.lunarMonth} ÂL • Nhắc trước ${ev.remindDaysBefore} ngày" +
+                                        text = "Ngày ${ev.lunarDay}/${ev.lunarMonth} ÂL · Nhắc trước ${ev.remindDaysBefore} ngày" +
                                             if (match != null) " (Còn ${match.daysRemaining} ngày)" else "",
                                         color = Color(0xFFFFE082),
                                         fontSize = 12.sp
@@ -386,17 +514,23 @@ fun LunarCalendarScreen(
 
     if (showAddEventDialog) {
         AddLunarEventDialog(
-            initialEvent = null,
-            onDismiss = { showAddEventDialog = false },
+            initialEvent = prefillNewEvent,
+            isEditing = false,
+            onDismiss = {
+                showAddEventDialog = false
+                prefillNewEvent = null
+            },
             onSave = { title, day, month, remind, note ->
                 onAddEvent(title, day, month, remind, note)
                 showAddEventDialog = false
+                prefillNewEvent = null
             }
         )
     }
     editingEvent?.let { target ->
         AddLunarEventDialog(
             initialEvent = target,
+            isEditing = true,
             onDismiss = { editingEvent = null },
             onSave = { title, day, month, remind, note ->
                 onEditEvent(target.id, title, day, month, remind, note)
@@ -468,8 +602,8 @@ private fun QuickSolarToLunarDialog(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text("Năm ${converted.canChiYear} • Ngày ${converted.canChiDay}", color = Color.White, fontSize = 12.5.sp)
-                        Text("Tiết khí: ${converted.solarTerm} • ${converted.moonPhaseName}", color = Color(0xFF9BDFFF), fontSize = 12.sp)
+                        Text("Năm ${converted.canChiYear} · Ngày ${converted.canChiDay}", color = Color.White, fontSize = 12.5.sp)
+                        Text("Tiết khí: ${converted.solarTerm} · ${converted.moonPhaseName}", color = Color(0xFF9BDFFF), fontSize = 12.sp)
                     }
                 } else {
                     Text("Ngày dương lịch không hợp lệ.", color = Color(0xFFFCA5A5), fontSize = 12.sp)
@@ -492,6 +626,7 @@ private fun QuickSolarToLunarDialog(
 @Composable
 private fun AddLunarEventDialog(
     initialEvent: LunarEvent?,
+    isEditing: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, Int, Int, Int, String) -> Unit
 ) {
@@ -506,7 +641,7 @@ private fun AddLunarEventDialog(
         containerColor = Color(0xFF13223D),
         titleContentColor = Color.White,
         textContentColor = Color.White,
-        title = { Text(if (initialEvent == null) "Thêm sự kiện Lịch Âm" else "Sửa sự kiện Lịch Âm") },
+        title = { Text(if (!isEditing) "Thêm sự kiện Lịch Âm" else "Sửa sự kiện Lịch Âm") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Tên sự kiện (VD: Ngày giỗ, Rằm...)") }, singleLine = true, colors = solunaGlassTextFieldColors())

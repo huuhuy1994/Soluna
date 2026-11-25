@@ -12,12 +12,21 @@ class ScreenUnlockReceiver : BroadcastReceiver() {
         val settings = repo.getSettings()
         val cached = repo.getSmartCachedWeather()
 
-        // Cập nhật tức thì từ Smart Offline Cache (đảm bảo ngày âm & giờ thời tiết luôn khớp)
+        if (intent.action == Intent.ACTION_DATE_CHANGED ||
+            intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        ) {
+            repo.storage.setMonthWidgetOffset(0)
+        }
+
+        // Update all 9 widgets (Weather + Lunar + Month) instantaneously
         WidgetRenderer.updateAllWidgets(context, cached, settings)
 
-        // Nếu dữ liệu cũ hơn 25 phút và ngoài giờ ngủ đêm, đồng bộ nhẹ dưới nền
         val ageMs = if (cached != null) System.currentTimeMillis() - cached.fetchedAtMillis else Long.MAX_VALUE
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || ageMs > 25 * 60 * 1000L) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_DATE_CHANGED ||
+            ageMs > 25 * 60 * 1000L
+        ) {
             WeatherSyncWorker.enqueueImmediate(context, forceNetwork = false)
         }
     }

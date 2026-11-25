@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.repository.WeatherRepository
 import com.soluna.weather.tile.SolunaQsTileService
 import com.soluna.weather.widget.WidgetRenderer
@@ -29,6 +30,23 @@ class WeatherSyncWorker(
 
         val result = repo.refreshWeather(forceNetwork = force)
         val snapshot = result.getOrNull() ?: repo.getSmartCachedWeather()
+
+        // Background 2-way Google Calendar refresh
+        if (settings.googleCalendarSyncEnabled && GoogleCalendarSyncManager.hasCalendarPermissions(applicationContext)) {
+            runCatching {
+                val calRes = GoogleCalendarSyncManager.syncWithGoogleCalendar(
+                    context = applicationContext,
+                    calendarIds = settings.safeSelectedCalendarIds(),
+                    lunarEvents = settings.safeLunarEvents(),
+                    pushLunarEvents = settings.googleCalendarPushLunar,
+                    pullUpcomingEvents = settings.googleCalendarPullEvents,
+                    filterKeyword = settings.safeCalendarFilterKeyword()
+                )
+                calRes.getOrNull()?.let { syncOut ->
+                    repo.storage.saveCachedGoogleEvents(syncOut.pulledEvents)
+                }
+            }
+        }
 
         WidgetRenderer.updateAllWidgets(applicationContext, snapshot, settings)
         runCatching {

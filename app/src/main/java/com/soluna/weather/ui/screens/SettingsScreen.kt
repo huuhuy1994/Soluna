@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.soluna.weather.R
+import com.soluna.weather.data.calendar.GoogleCalendarInfo
+import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.model.AppIconVariant
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.ui.components.LiquidGlassCard
@@ -61,6 +64,13 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: SolunaSettings,
+    googleCalendars: List<GoogleCalendarInfo> = emptyList(),
+    isSyncingCalendar: Boolean = false,
+    onRefreshGoogleCalendars: () -> Unit = {},
+    onToggleGoogleCalendarId: (Long) -> Unit = {},
+    onCleanupSolunaGoogleEvents: () -> Unit = {},
+    onSyncGoogleCalendarNow: () -> Unit = {},
+    onRequestCalendarPerm: () -> Unit = {},
     onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
     onRefreshWeather: () -> Unit,
     onSwitchIcon: (AppIconVariant) -> Unit,
@@ -72,8 +82,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var waqiInput by remember(settings.safeWaqiToken()) { mutableStateOf(settings.safeWaqiToken()) }
+    var filterKwInput by remember(settings.safeCalendarFilterKeyword()) { mutableStateOf(settings.safeCalendarFilterKeyword()) }
     var resumeTrigger by remember { mutableIntStateOf(0) }
     var showClockPicker by remember { mutableStateOf(false) }
+    var showCleanupConfirm by remember { mutableStateOf(false) }
     var expandAlertThresholds by remember { mutableStateOf(false) }
     var expandWaqiBox by remember { mutableStateOf(settings.safeWaqiToken().isNotBlank()) }
 
@@ -85,7 +97,14 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(resumeTrigger) {
+        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
+            onRefreshGoogleCalendars()
+        }
+    }
+
     val checklist = remember(resumeTrigger) { ColorOsPermissionHelper.getChecklist(context) }
+    val hasCalPerm = remember(resumeTrigger) { GoogleCalendarSyncManager.hasCalendarPermissions(context) }
 
     fun openTimePicker(initHour: Int, initMinute: Int, onPicked: (Int, Int) -> Unit) {
         TimePickerDialog(
@@ -109,6 +128,7 @@ fun SettingsScreen(
             Text("Gọn gàng, tiết kiệm pin và tối ưu chạy nền trên ColorOS 17", color = Color.White.copy(alpha = 0.74f), fontSize = 12.sp)
         }
 
+        // Card 1: Lịch trình & Thông báo
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -225,11 +245,114 @@ fun SettingsScreen(
             }
         }
 
+        // Card 2: Đồng bộ Lịch Google (2-way + Multi-calendar + Filter + Cleanup)
+        item {
+            val selectedCalIds = settings.safeSelectedCalendarIds().toSet()
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Đồng bộ Lịch Google", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
+                    SettingSwitch(
+                        title = "Bật đồng bộ 2 chiều với Lịch Google",
+                        subtitle = if (hasCalPerm) "Tự đồng bộ khi thêm/sửa/xóa sự kiện Âm lịch" else "Chạm để cấp quyền đọc/ghi Lịch trên thiết bị",
+                        checked = settings.googleCalendarSyncEnabled
+                    ) { c ->
+                        if (c && !hasCalPerm) onRequestCalendarPerm()
+                        onUpdateSettings { it.copy(googleCalendarSyncEnabled = c) }
+                        if (c && hasCalPerm) onSyncGoogleCalendarNow()
+                    }
+
+                    if (settings.googleCalendarSyncEnabled) {
+                        SettingSwitch(
+                            title = "Đẩy sự kiện Âm lịch lên Google",
+                            subtitle = "Tự tạo sự kiện & nhắc trước vào lịch chính đã chọn",
+                            checked = settings.googleCalendarPushLunar
+                        ) { c -> onUpdateSettings { it.copy(googleCalendarPushLunar = c) } }
+
+                        SettingSwitch(
+                            title = "Đọc lịch Google sắp tới (45 ngày)",
+                            subtitle = "Hiện chấm xanh trên Lịch tháng & danh sách trong tab Lịch Âm",
+                            checked = settings.googleCalendarPullEvents
+                        ) { c -> onUpdateSettings { it.copy(googleCalendarPullEvents = c) } }
+
+                        if (googleCalendars.isNotEmpty()) {
+                            Text("Chọn các lịch muốn đồng bộ (chạm để bật/tắt nhiều lịch):", color = Color.White.copy(alpha = 0.80f), fontSize = 11.5.sp)
+                            googleCalendars.take(6).forEach { cal ->
+                                val activeCal = cal.id in selectedCalIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (activeCal) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                                        .clickable { onToggleGoogleCalendarId(cal.id) }
+                                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cal.displayName, color = Color.White, fontSize = 12.5.sp, fontWeight = if (activeCal) FontWeight.Bold else FontWeight.Normal)
+                                        if (cal.accountName.isNotBlank()) {
+                                            Text(cal.accountName, color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
+                                        }
+                                    }
+                                    Text(
+                                        text = if (activeCal) "✓ Bật" else "Ẩn",
+                                        color = if (activeCal) Color(0xFF7AD7FF) else Color.White.copy(alpha = 0.45f),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = filterKwInput,
+                            onValueChange = {
+                                filterKwInput = it
+                                onUpdateSettings { s -> s.copy(googleCalendarFilterKeyword = it) }
+                            },
+                            label = { Text("Lọc lịch Google theo từ khóa (để trống = lấy hết)") },
+                            singleLine = true,
+                            colors = solunaGlassTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (hasCalPerm) onSyncGoogleCalendarNow() else onRequestCalendarPerm()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(99.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF53CCF8))
+                            ) {
+                                Text(
+                                    text = if (isSyncingCalendar) "Đang đồng bộ..." else "Đồng bộ ngay",
+                                    color = Color(0xFF0A1931),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Button(
+                                onClick = { showCleanupConfirm = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(99.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.20f))
+                            ) {
+                                Text("Dọn sự kiện ÂL", color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card 3: Đồng hồ, Lịch & Hiển thị
         item {
             val currentClockLabel = ClockAppHelper.getAppLabel(context, settings.safeClockPackage())
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Đồng hồ & Hiển thị", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Đồng hồ, Lịch & Hiển thị", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
                     Row(
                         modifier = Modifier
@@ -251,6 +374,24 @@ fun SettingsScreen(
                             }
                         }) {
                             Text("Mở thử", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // First day of week selector (Monday / Sunday)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "Đầu tuần: Thứ 2", true to "Đầu tuần: Chủ Nhật").forEach { (isSun, lbl) ->
+                            val sel = settings.weekStartsSunday == isSun
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
+                                    .clickable { onUpdateSettings { it.copy(weekStartsSunday = isSun) } }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -309,6 +450,7 @@ fun SettingsScreen(
             }
         }
 
+        // Card 4: Quyền chạy nền ColorOS
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -349,6 +491,7 @@ fun SettingsScreen(
             }
         }
 
+        // Card 5: Dữ liệu & Sao lưu
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -405,6 +548,31 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showCleanupConfirm) {
+        AlertDialog(
+            onDismissRequest = { showCleanupConfirm = false },
+            containerColor = Color(0xFF13223D),
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text("Xóa sự kiện Soluna trên Google?") },
+            text = {
+                Text(
+                    "Thao tác này sẽ xóa toàn bộ các sự kiện Âm lịch mang thẻ [SolunaLunar] mà Soluna đã đẩy lên Lịch Google của bạn. Sự kiện lưu trong Soluna và các lịch cá nhân khác trên Google vẫn được giữ nguyên.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCleanupConfirm = false
+                    onCleanupSolunaGoogleEvents()
+                }) { Text("Xóa ngay", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCleanupConfirm = false }) { Text("Hủy", color = Color.White.copy(alpha = 0.8f)) }
+            }
+        )
     }
 
     if (showClockPicker) {

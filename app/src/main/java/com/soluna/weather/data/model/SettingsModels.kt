@@ -52,6 +52,7 @@ data class WidgetStyleConfig(
     val showGlassBorder: Boolean = false,
     val showForecastDock: Boolean? = true,
     val showForecastHeader: Boolean? = true,
+    val showMonthBottomSummary: Boolean? = true,
     val autoAdaptiveGlass: Boolean = false,
     val forecastMode: WidgetForecastMode? = WidgetForecastMode.HOURLY,
     val use24HourClock: Boolean? = true,
@@ -73,24 +74,19 @@ data class WidgetStyleConfig(
     fun safeShadow(): Float = textShadowStrength.coerceIn(0f, 1f)
     fun shadowStrength(): Float = safeShadow()
     fun isForecastDockShown(): Boolean = showForecastDock != false
+    fun isMonthSummaryShown(): Boolean = showMonthBottomSummary != false
 
     fun rawClockScale(): Float = (clockGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
     fun rawWeatherScale(): Float = (weatherGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
     fun rawMetaScale(): Float = (metaGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
     fun rawForecastScale(): Float = (forecastGroupScale ?: safeBaseScale()).coerceIn(0.85f, 1.15f)
 
-    /**
-     * Auto-Fit Layout Engine:
-     * Detects when individual or combined component scales could collide horizontally or overflow
-     * vertical grid height, and automatically balances scales & tier gaps so nothing overlaps or clips.
-     */
     fun computeBalancedMetrics(isMultiTierGrid: Boolean, hasCommute: Boolean, hasForecast: Boolean): BalancedWidgetMetrics {
         var cS = rawClockScale()
         var wS = rawWeatherScale()
         var mS = rawMetaScale()
         var fS = rawForecastScale()
 
-        // 1. Horizontal anti-collision between Left (Clock+Meta) and Right (Weather+Pills)
         val horizPressure = ((cS - 1.0f).coerceAtLeast(0f) * 0.55f) +
             ((mS - 1.0f).coerceAtLeast(0f) * 0.45f) +
             ((wS - 1.0f).coerceAtLeast(0f) * 0.60f)
@@ -100,7 +96,6 @@ data class WidgetStyleConfig(
             wS = (wS - excess * 0.55f).coerceAtLeast(0.85f)
         }
 
-        // 2. Vertical height-budget calculation for 5x3 / 4x3 widgets
         var estHeightDp = 20f + (78f * max(cS * 0.85f, wS * 0.90f)) + (24f * mS)
         if (isMultiTierGrid) {
             if (hasCommute) estHeightDp += 36f * mS
@@ -162,6 +157,13 @@ data class SolunaSettings(
     val statusBarTempEnabled: Boolean = false,
     val liveAtmosphereEnabled: Boolean? = true,
     val windUnitMs: Boolean = false,
+    val weekStartsSunday: Boolean = false,
+    val googleCalendarSyncEnabled: Boolean = false,
+    val googleCalendarPushLunar: Boolean = true,
+    val googleCalendarPullEvents: Boolean = true,
+    val googleCalendarId: Long = 1L,
+    val selectedGoogleCalendarIds: List<Long>? = null,
+    val googleCalendarFilterKeyword: String? = "",
     val preferredClockPackage: String? = "",
     val waqiToken: String? = "",
     val refreshIntervalMinutes: Int = 30,
@@ -188,6 +190,10 @@ data class SolunaSettings(
     }
 
     fun isCommuteEnabled(): Boolean = commuteEnabled != false
+    fun safeGoogleCalendarId(): Long = if (googleCalendarId <= 0L) 1L else googleCalendarId
+    fun safeSelectedCalendarIds(): List<Long> =
+        selectedGoogleCalendarIds?.filter { it > 0L }?.takeIf { it.isNotEmpty() } ?: listOf(safeGoogleCalendarId())
+    fun safeCalendarFilterKeyword(): String = googleCalendarFilterKeyword.orEmpty()
     fun isLiveAtmosphereEnabled(): Boolean = liveAtmosphereEnabled != false
     fun safeBriefHour(): Int = (morningBriefHour ?: 6).coerceIn(0, 23)
     fun safeBriefMinute(): Int = (morningBriefMinute ?: 45).coerceIn(0, 59)
@@ -199,7 +205,7 @@ data class SolunaSettings(
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 10,
+    val version: Int = 13,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )
