@@ -5,6 +5,10 @@
     <string name="widget_4x2_label">Soluna 4×2 • Kính lỏng Tiêu chuẩn</string>
     <string name="widget_2x2_label">Soluna 2×2 • Tối giản</string>
     <string name="widget_2x1_label">Soluna 2×1 • Viên thuốc</string>
+    <string name="widget_lunar_2x2_label">Soluna Lịch Âm 2×2 • Tối giản</string>
+    <string name="widget_lunar_4x2_label">Soluna Lịch Âm 4×2 • Can Chi &amp; Tiết khí</string>
+    <string name="widget_month_4x3_label">Soluna Lịch Tháng 4×3 • Dương &amp; Âm</string>
+    <string name="widget_month_5x3_label">Soluna Lịch Tháng 5×3 • Toàn cảnh &amp; Sự kiện</string>
     <string name="shortcut_refresh_short">Làm mới</string>
     <string name="shortcut_refresh_long">Cập nhật Widget ngay</string>
     <string name="shortcut_lunar_short">Lịch Âm</string>
