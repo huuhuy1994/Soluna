@@ -276,7 +276,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             isAllDay = item.isAllDay,
             hour = if (item.isAllDay) 9 else dt.hour,
             minute = if (item.isAllDay) 0 else dt.minute,
-            remindDaysBefore = 1,
+            remindBefore = 1,
             note = item.location.ifBlank { "Đồng bộ từ Lịch Google" },
             googleEventId = if (item.eventId > 0L) item.eventId.toString() else null
         )
