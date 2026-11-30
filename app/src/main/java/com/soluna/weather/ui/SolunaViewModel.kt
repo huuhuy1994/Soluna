@@ -19,6 +19,8 @@ import com.soluna.weather.widget.WidgetRenderer
 import com.soluna.weather.worker.NotificationHelper
 import com.soluna.weather.worker.WeatherSyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +48,7 @@ data class SolunaUiState(
 class SolunaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = WeatherRepository(application)
+    private var widgetApplyJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         SolunaUiState(
@@ -155,11 +158,19 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     fun updateWidgetStyle(transform: (WidgetStyleConfig) -> WidgetStyleConfig) {
         val updated = repo.updateSettings { s -> s.copy(widgetStyle = transform(s.safeWidgetStyle())) }
         _uiState.value = _uiState.value.copy(settings = updated)
+        widgetApplyJob?.cancel()
+        widgetApplyJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(140)
+            WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, updated)
+        }
     }
 
     fun applyWidgetsNow() {
+        widgetApplyJob?.cancel()
         val s = _uiState.value.settings
-        WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, s)
+        viewModelScope.launch(Dispatchers.IO) {
+            WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, s)
+        }
         _uiState.value = _uiState.value.copy(statusMessage = "Đã áp dụng phong cách ra toàn bộ Widget!")
     }
 

@@ -97,9 +97,11 @@ object CalendarWidgetRenderer {
         for ((cls, size) in providers) {
             val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
             if (ids.isEmpty()) continue
-            val rv = buildCalendarRemoteViews(context, size, snapshot, settings, cls)
-            for (id in ids) {
-                mgr.updateAppWidget(id, rv)
+            runCatching {
+                val rv = buildCalendarRemoteViews(context, size, snapshot, settings, cls)
+                for (id in ids) {
+                    mgr.updateAppWidget(id, rv)
+                }
             }
         }
     }

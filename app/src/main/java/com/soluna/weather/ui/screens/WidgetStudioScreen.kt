@@ -241,9 +241,11 @@ fun WidgetStudioScreen(
                     )
                 )
             }
-            GlassSurfaceMode.ATMOSPHERIC -> Brush.linearGradient(
-                listOf(Color(0xFF1E68BA).copy(alpha = opacity), Color(0xFF113880).copy(alpha = opacity))
-            )
+            GlassSurfaceMode.ATMOSPHERIC -> {
+                val isDayNow = weather?.isDay ?: true
+                val (c1, c2) = if (isDayNow) Color(0xFF1E68BA) to Color(0xFF113880) else Color(0xFF121E3E) to Color(0xFF090E1E)
+                Brush.linearGradient(listOf(c1.copy(alpha = opacity), c2.copy(alpha = opacity)))
+            }
             GlassSurfaceMode.FROSTED_LIGHT -> {
                 val (c1, c2) = when (tone) {
                     GlassTintTone.NEUTRAL -> Color(0xFFF8F9FB) to Color(0xFFE8ECF2)
@@ -630,7 +632,8 @@ fun WidgetStudioScreen(
                         glassSurfaceMode = GlassSurfaceMode.SMOKED,
                         glassTintTone = GlassTintTone.NEUTRAL,
                         glassOpacity = 0.74f,
-                        showGlassBorder = false
+                        showGlassBorder = false,
+                        autoAdaptiveGlass = false
                     )
                 }
             }
@@ -639,7 +642,8 @@ fun WidgetStudioScreen(
                     it.copy(
                         glassSurfaceMode = GlassSurfaceMode.PURE_FLOATING,
                         textShadowStrength = 0.85f,
-                        showGlassBorder = false
+                        showGlassBorder = false,
+                        autoAdaptiveGlass = false
                     )
                 }
             }
@@ -649,7 +653,8 @@ fun WidgetStudioScreen(
                         glassSurfaceMode = GlassSurfaceMode.FROSTED_LIGHT,
                         glassTintTone = GlassTintTone.NEUTRAL,
                         glassOpacity = 0.86f,
-                        showGlassBorder = false
+                        showGlassBorder = false,
+                        autoAdaptiveGlass = false
                     )
                 }
             }
@@ -698,7 +703,7 @@ fun WidgetStudioScreen(
                         0 -> {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(GlassSurfaceMode.entries) { mode ->
-                                    val active = (style.glassSurfaceMode ?: GlassSurfaceMode.SMOKED) == mode
+                                    val active = effectiveMode == mode
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
@@ -707,7 +712,8 @@ fun WidgetStudioScreen(
                                                 onUpdateStyle {
                                                     it.copy(
                                                         glassSurfaceMode = mode,
-                                                        useWallpaperGlass = mode == GlassSurfaceMode.CRYSTAL
+                                                        useWallpaperGlass = mode == GlassSurfaceMode.CRYSTAL,
+                                                        autoAdaptiveGlass = false
                                                     )
                                                 }
                                             }

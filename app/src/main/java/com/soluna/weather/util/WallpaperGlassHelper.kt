@@ -25,32 +25,44 @@ object WallpaperGlassHelper {
         isDay: Boolean,
         isCapsule: Boolean = false
     ): Bitmap {
-        val w = widthPx.coerceIn(160, 960)
-        val h = heightPx.coerceIn(80, 720)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
 
-        // Pure Floating Text (0% frame background, only ultra-soft legibility vignette if shadow > 0.25)
+        // Scale down to Binder-safe resolution (~<= 420 KB ARGB_8888) so Android/ColorOS never drops RemoteViews updates
+        val rawW = widthPx.coerceIn(160, 960)
+        val rawH = heightPx.coerceIn(80, 720)
+        val maxDim = 440f
+        val downScale = if (rawW > maxDim || rawH > maxDim) {
+            minOf(maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
+        } else 1f
+        val w = (rawW * downScale).toInt().coerceAtLeast(80)
+        val h = (rawH * downScale).toInt().coerceAtLeast(48)
+
+        // Pure Floating Text (0% frame background, tiny 8x8 transparent bitmap if no vignette needed)
         if (effectiveMode == GlassSurfaceMode.PURE_FLOATING) {
             val shadowStrength = style.safeShadow()
-            if (shadowStrength > 0.25f) {
-                val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        w * 0.5f, h * 0.5f, w * 0.66f,
-                        Color.argb(((shadowStrength - 0.2f) * 48).toInt().coerceIn(0, 44), 0, 0, 0),
-                        Color.TRANSPARENT,
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+            if (shadowStrength <= 0.25f) {
+                return Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
             }
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.5f, h * 0.5f, w * 0.66f,
+                    Color.argb(((shadowStrength - 0.2f) * 48).toInt().coerceIn(0, 44), 0, 0, 0),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
             return bmp
         }
 
-        val density = context.resources.displayMetrics.density
-        val radius = if (isCapsule) h / 2f else style.safeCornerDp() * density
-        val inset = if (style.showGlassBorder) (1.2f * density).coerceAtLeast(1.5f) else 0f
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val density = context.resources.displayMetrics.density * downScale
+        val radius = if (isCapsule) h / 2f else (style.safeCornerDp() * density).coerceAtMost(minOf(w, h) / 2f)
+        val inset = if (style.showGlassBorder) (1.2f * density).coerceAtLeast(1.0f) else 0f
         val rect = RectF(inset, inset, w - inset, h - inset)
 
         val opacity = style.safeOpacity()
@@ -106,11 +118,11 @@ object WallpaperGlassHelper {
         }
         canvas.drawRoundRect(rect, radius, radius, sheenPaint)
 
-        // 4. Optional subtle hairline border (Default: OFF for pure Borderless ColorOS 17 look!)
+        // 4. Optional subtle hairline border
         if (style.showGlassBorder) {
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.style = Paint.Style.STROKE
-                strokeWidth = (1.0f * density).coerceAtLeast(1.4f)
+                strokeWidth = (1.0f * density).coerceAtLeast(1.0f)
                 shader = LinearGradient(
                     0f, 0f, 0f, h.toFloat(),
                     if (isLight) Color.argb(170, 255, 255, 255) else Color.argb(95, 255, 255, 255),
