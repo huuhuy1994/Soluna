@@ -2,8 +2,13 @@ package com.soluna.weather.domain
 
 import com.soluna.weather.data.model.LunarDate
 import com.soluna.weather.data.model.LunarEvent
+import com.soluna.weather.data.model.SolarEvent
+import com.soluna.weather.data.model.SolarHolidayPreset
 import com.soluna.weather.data.model.UpcomingLunarEvent
+import com.soluna.weather.data.model.UpcomingSolarEvent
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -11,7 +16,7 @@ import kotlin.math.sin
 
 /**
  * Thuật toán Lịch Âm chuẩn Việt Nam (múi giờ GMT+7), hoạt động 100% ngoại tuyến.
- * Bao gồm: Chuyển đổi Dương -> Âm, Tháng nhuận, Can Chi, 24 Tiết khí, Giờ Hoàng Đạo và Pha trăng.
+ * Bao gồm: Chuyển đổi Dương -> Âm, Tháng nhuận, Can Chi, 24 Tiết khí, Giờ Hoàng Đạo, Pha trăng & Ngày lễ Dương lịch VN.
  */
 object LunarCalendarEngine {
 
@@ -32,7 +37,6 @@ object LunarCalendarEngine {
         "Đông Chí", "Tiểu Hàn", "Đại Hàn", "Lập Xuân", "Vũ Thủy", "Kinh Trập"
     )
 
-    // Giờ Hoàng Đạo theo Chi ngày (0=Tý .. 11=Hợi)
     private val HOANG_DAO_TABLE = arrayOf(
         intArrayOf(0, 1, 3, 6, 8, 9),   // Tý, Ngọ
         intArrayOf(2, 3, 5, 8, 10, 11), // Sửu, Mùi
@@ -41,6 +45,50 @@ object LunarCalendarEngine {
         intArrayOf(2, 4, 5, 8, 9, 11),  // Thìn, Tuất
         intArrayOf(1, 4, 6, 7, 10, 11)  // Tỵ, Hợi
     )
+
+    val vietnameseSolarHolidays: List<SolarHolidayPreset> = listOf(
+        SolarHolidayPreset(1, 1, "Tết Dương lịch"),
+        SolarHolidayPreset(3, 2, "Ngày thành lập Đảng CSVN"),
+        SolarHolidayPreset(14, 2, "Lễ Tình nhân (Valentine)"),
+        SolarHolidayPreset(27, 2, "Ngày Thầy thuốc Việt Nam"),
+        SolarHolidayPreset(8, 3, "Quốc tế Phụ nữ 8/3"),
+        SolarHolidayPreset(26, 3, "Ngày thành lập Đoàn TNCS HCM"),
+        SolarHolidayPreset(30, 4, "Giải phóng miền Nam 30/4"),
+        SolarHolidayPreset(1, 5, "Quốc tế Lao động 1/5"),
+        SolarHolidayPreset(19, 5, "Ngày sinh Chủ tịch Hồ Chí Minh"),
+        SolarHolidayPreset(1, 6, "Quốc tế Thiếu nhi 1/6"),
+        SolarHolidayPreset(28, 6, "Ngày Gia đình Việt Nam"),
+        SolarHolidayPreset(27, 7, "Ngày Thương binh - Liệt sĩ"),
+        SolarHolidayPreset(19, 8, "Cách mạng Tháng Tám"),
+        SolarHolidayPreset(2, 9, "Quốc khánh Việt Nam 2/9"),
+        SolarHolidayPreset(10, 10, "Ngày Giải phóng Thủ đô"),
+        SolarHolidayPreset(13, 10, "Ngày Doanh nhân Việt Nam"),
+        SolarHolidayPreset(20, 10, "Ngày Phụ nữ Việt Nam 20/10"),
+        SolarHolidayPreset(20, 11, "Ngày Nhà giáo Việt Nam 20/11"),
+        SolarHolidayPreset(22, 12, "Ngày thành lập QĐND Việt Nam"),
+        SolarHolidayPreset(25, 12, "Lễ Giáng sinh")
+    )
+
+    fun getVietnameseSolarHoliday(date: LocalDate): String? {
+        return vietnameseSolarHolidays.firstOrNull {
+            it.day == date.dayOfMonth && it.month == date.monthValue
+        }?.title
+    }
+
+    fun findUpcomingSolarHolidays(
+        today: LocalDate,
+        enabled: Boolean,
+        lookAheadDays: Int = 14
+    ): List<Pair<SolarHolidayPreset, Int>> {
+        if (!enabled) return emptyList()
+        val list = mutableListOf<Pair<SolarHolidayPreset, Int>>()
+        for (offset in 0..lookAheadDays) {
+            val d = today.plusDays(offset.toLong())
+            val match = vietnameseSolarHolidays.firstOrNull { it.day == d.dayOfMonth && it.month == d.monthValue }
+            if (match != null) list.add(match to offset)
+        }
+        return list
+    }
 
     fun jdFromDate(dd: Int, mm: Int, yy: Int): Int {
         val a = (14 - mm) / 12
@@ -176,7 +224,6 @@ object LunarCalendarEngine {
         val hdIndices = HOANG_DAO_TABLE[chiDayIndex % 6]
         val hoangDaoHours = hdIndices.map { CHI_HOURS[it] }
 
-        // Moon phase from lunar day (29.53 day synodic cycle)
         val age = ((lunarDay - 1).toDouble() / 29.53).coerceIn(0.0, 1.0)
         val illumination = (((1.0 - cos(2.0 * PI * age)) / 2.0) * 100.0).toInt().coerceIn(0, 100)
         val phaseName = when (lunarDay) {
@@ -245,5 +292,48 @@ object LunarCalendarEngine {
             }
         }
         return results.sortedBy { it.daysRemaining }
+    }
+
+    fun safeSolarDate(year: Int, month: Int, day: Int): LocalDate {
+        val safeY = year.coerceIn(1900, 2100)
+        val safeM = month.coerceIn(1, 12)
+        val maxD = YearMonth.of(safeY, safeM).lengthOfMonth()
+        return LocalDate.of(safeY, safeM, day.coerceIn(1, maxD))
+    }
+
+    fun nextOccurrenceForSolarEvent(today: LocalDate, ev: SolarEvent): LocalDate? {
+        return if (ev.isYearlyRecurring) {
+            val thisYear = safeSolarDate(today.year, ev.month, ev.day)
+            if (!thisYear.isBefore(today)) thisYear else safeSolarDate(today.year + 1, ev.month, ev.day)
+        } else {
+            val exact = safeSolarDate(ev.year, ev.month, ev.day)
+            if (!exact.isBefore(today)) exact else null
+        }
+    }
+
+    fun matchesSolarEventOnDate(date: LocalDate, ev: SolarEvent): Boolean {
+        return if (ev.isYearlyRecurring) {
+            val candidate = safeSolarDate(date.year, ev.month, ev.day)
+            candidate == date
+        } else {
+            safeSolarDate(ev.year, ev.month, ev.day) == date
+        }
+    }
+
+    fun findUpcomingSolarEvents(
+        today: LocalDate,
+        events: List<SolarEvent>,
+        lookAheadDays: Int = 60
+    ): List<UpcomingSolarEvent> {
+        if (events.isEmpty()) return emptyList()
+        val results = mutableListOf<UpcomingSolarEvent>()
+        for (ev in events) {
+            val target = nextOccurrenceForSolarEvent(today, ev) ?: continue
+            val days = ChronoUnit.DAYS.between(today, target).toInt()
+            if (days in 0..lookAheadDays) {
+                results.add(UpcomingSolarEvent(ev, target, days))
+            }
+        }
+        return results.sortedWith(compareBy({ it.daysRemaining }, { if (it.event.isAllDay) 0 else it.event.hour * 60 + it.event.minute }))
     }
 }

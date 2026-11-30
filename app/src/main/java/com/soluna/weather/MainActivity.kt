@@ -204,10 +204,15 @@ private fun SolunaRoot(
 
                 1 -> LunarCalendarScreen(
                     events = state.settings.safeLunarEvents(),
+                    solarEvents = state.settings.safeSolarEvents(),
+                    showVietnameseSolarHolidays = state.settings.isSolarHolidaysShown(),
                     weekStartsSunday = state.settings.weekStartsSunday,
                     googleSyncEnabled = state.settings.googleCalendarSyncEnabled,
                     googleUpcomingEvents = state.googleUpcomingEvents,
                     isSyncingCalendar = state.isSyncingCalendar,
+                    onToggleShowSolarHolidays = { enabled ->
+                        viewModel.updateSettings { it.copy(showVietnameseSolarHolidays = enabled) }
+                    },
                     onSyncGoogleCalendar = {
                         if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
                             viewModel.syncGoogleCalendarNow()
@@ -220,9 +225,15 @@ private fun SolunaRoot(
                             )
                         }
                     },
+                    onImportGoogleAsSolar = viewModel::importGoogleEventAsSolar,
                     onAddEvent = viewModel::addLunarEvent,
                     onEditEvent = viewModel::updateLunarEvent,
-                    onDeleteEvent = viewModel::deleteLunarEvent
+                    onDeleteEvent = viewModel::deleteLunarEvent,
+                    onAddSolarEvent = { title, day, month, year, recurring, allDay, hour, minute, remind, note ->
+                        viewModel.addSolarEvent(title, day, month, year, recurring, allDay, hour, minute, remind, note, null)
+                    },
+                    onEditSolarEvent = viewModel::updateSolarEvent,
+                    onDeleteSolarEvent = viewModel::deleteSolarEvent
                 )
 
                 2 -> WidgetStudioScreen(

@@ -45,7 +45,7 @@ object NotificationHelper {
             "Tóm tắt sáng sớm (Morning Brief)",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Tóm tắt thời tiết & Lịch Âm 1 lần mỗi sáng"
+            description = "Tóm tắt thời tiết & Lịch Âm/Dương 1 lần mỗi sáng"
         }
         val statusChannel = NotificationChannel(
             CHANNEL_STATUS_BAR,
@@ -73,23 +73,32 @@ object NotificationHelper {
     ) {
         if (!settings.morningBriefEnabled || !canPost(context)) return
         val now = LocalDateTime.now()
-        val todayIso = LocalDate.now().toString()
+        val today = LocalDate.now()
+        val todayIso = today.toString()
         if (storage.getLastMorningBriefDate() == todayIso) return
 
         val nowMin = now.hour * 60 + now.minute
         val targetMin = settings.safeBriefHour() * 60 + settings.safeBriefMinute()
         if (nowMin < targetMin || nowMin > targetMin + 180) return
 
-        val lunar = LunarCalendarEngine.convertSolarToLunar(LocalDate.now())
-        val upcoming = LunarCalendarEngine.findUpcomingLunarEvents(LocalDate.now(), settings.safeLunarEvents(), 3).firstOrNull()
+        val lunar = LunarCalendarEngine.convertSolarToLunar(today)
+        val upcomingLunar = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
+        val upcomingSolar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 3).firstOrNull()
+        val solarHolidayToday = if (settings.isSolarHolidaysShown()) LunarCalendarEngine.getVietnameseSolarHoliday(today) else null
+
         val maxRainToday = snapshot.daily7d.firstOrNull()?.rainProbabilityMax ?: 0
         val (aqiLabel, _) = WeatherAnalyzer.aqiLabelAndColor(snapshot.airQuality.usAqi)
         val diff = WeatherAnalyzer.yesterdayShortArrow(snapshot.currentTemp, snapshot.yesterdaySameHourTemp)
 
-        val lunarExtra = when {
-            upcoming != null && upcoming.daysRemaining == 0 -> " • Hôm nay: ${upcoming.event.title}"
-            upcoming != null -> " • Còn ${upcoming.daysRemaining}n: ${upcoming.event.title}"
+        val calendarExtra = when {
+            upcomingSolar != null && upcomingSolar.daysRemaining == 0 ->
+                " • Hôm nay (${upcomingSolar.event.timeLabel()}): ${upcomingSolar.event.title}"
+            upcomingLunar != null && upcomingLunar.daysRemaining == 0 ->
+                " • Hôm nay: ${upcomingLunar.event.title}"
+            solarHolidayToday != null -> " • $solarHolidayToday"
             lunar.holidayName != null -> " • ${lunar.holidayName}"
+            upcomingSolar != null -> " • Còn ${upcomingSolar.daysRemaining}n: ${upcomingSolar.event.title}"
+            upcomingLunar != null -> " • Còn ${upcomingLunar.daysRemaining}n: ${upcomingLunar.event.title}"
             lunar.day == 1 -> " • Mùng 1 ÂL"
             lunar.day == 15 -> " • Ngày Rằm"
             else -> " • ${lunar.shortLabel()}"
@@ -100,7 +109,7 @@ object NotificationHelper {
             append("${WeatherAnalyzer.weatherCodeToDescription(snapshot.weatherCode)}")
             if (diff != null) append(" ($diff)")
             append(" • Mưa $maxRainToday% • AQI ${snapshot.airQuality.usAqi} ($aqiLabel)")
-            append(lunarExtra)
+            append(calendarExtra)
         }
 
         val pi = PendingIntent.getActivity(

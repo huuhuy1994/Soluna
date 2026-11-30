@@ -1,5 +1,6 @@
 package com.soluna.weather.ui.screens
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
@@ -32,10 +34,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.LunarEvent
+import com.soluna.weather.data.model.SolarEvent
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.ui.components.LiquidGlassCard
 import com.soluna.weather.ui.components.solunaGlassTextFieldColors
@@ -60,25 +66,46 @@ import java.time.YearMonth
 @Composable
 fun LunarCalendarScreen(
     events: List<LunarEvent>,
+    solarEvents: List<SolarEvent> = emptyList(),
+    showVietnameseSolarHolidays: Boolean = true,
     weekStartsSunday: Boolean = false,
     googleSyncEnabled: Boolean = false,
     googleUpcomingEvents: List<GoogleUpcomingCalendarItem> = emptyList(),
     isSyncingCalendar: Boolean = false,
+    onToggleShowSolarHolidays: (Boolean) -> Unit = {},
     onSyncGoogleCalendar: () -> Unit = {},
+    onImportGoogleAsSolar: (GoogleUpcomingCalendarItem) -> Unit = {},
     onAddEvent: (String, Int, Int, Int, String) -> Unit,
     onEditEvent: (String, String, Int, Int, Int, String) -> Unit,
-    onDeleteEvent: (String) -> Unit
+    onDeleteEvent: (String) -> Unit,
+    onAddSolarEvent: (String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onEditSolarEvent: (String, String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    onDeleteSolarEvent: (String) -> Unit = {}
 ) {
     val today = remember { LocalDate.now() }
     var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(today) }
-    var showAddEventDialog by remember { mutableStateOf(false) }
-    var prefillNewEvent by remember { mutableStateOf<LunarEvent?>(null) }
-    var editingEvent by remember { mutableStateOf<LunarEvent?>(null) }
+
+    // Unified Event Editor state
+    var showUnifiedDialog by remember { mutableStateOf(false) }
+    var dialogIsSolar by remember { mutableStateOf(false) }
+    var editingLunar by remember { mutableStateOf<LunarEvent?>(null) }
+    var editingSolar by remember { mutableStateOf<SolarEvent?>(null) }
+    var prefillTitle by remember { mutableStateOf("") }
+    var prefillDay by remember { mutableIntStateOf(today.dayOfMonth) }
+    var prefillMonth by remember { mutableIntStateOf(today.monthValue) }
+    var prefillYear by remember { mutableIntStateOf(today.year) }
+    var prefillNote by remember { mutableStateOf("") }
+
+    var showSolarHolidaySheet by remember { mutableStateOf(false) }
     var showConverterDialog by remember { mutableStateOf(false) }
 
     val selectedLunar = remember(selectedDate) { LunarCalendarEngine.convertSolarToLunar(selectedDate) }
-    val upcoming = remember(today, events) { LunarCalendarEngine.findUpcomingLunarEvents(today, events, 60) }
+    val selectedSolarHoliday = remember(selectedDate, showVietnameseSolarHolidays) {
+        if (showVietnameseSolarHolidays) LunarCalendarEngine.getVietnameseSolarHoliday(selectedDate) else null
+    }
+    val upcomingLunar = remember(today, events) { LunarCalendarEngine.findUpcomingLunarEvents(today, events, 60) }
+    val upcomingSolar = remember(today, solarEvents) { LunarCalendarEngine.findUpcomingSolarEvents(today, solarEvents, 60) }
     val googleDatesSet = remember(googleUpcomingEvents) {
         googleUpcomingEvents.map { GoogleCalendarSyncManager.toLocalDate(it) }.toSet()
     }
@@ -99,13 +126,13 @@ fun LunarCalendarScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Lịch Âm Việt Nam",
+                        text = "Lịch Âm & Dương",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "GMT+7 ngoại tuyến · Can Chi & Lịch Google",
+                        text = "GMT+7 ngoại tuyến · Đồng bộ 2 chiều Google",
                         color = Color.White.copy(alpha = 0.76f),
                         fontSize = 11.5.sp
                     )
@@ -139,7 +166,7 @@ fun LunarCalendarScreen(
             }
         }
 
-        // Selected Day Lunar Detail Card
+        // Selected Day Detail Card
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -183,14 +210,25 @@ fun LunarCalendarScreen(
                                 .background(Color(0x44FFD45A))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text(hol, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("● Lễ Âm lịch: $hol", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
-                    val matchedCustom = events.filter {
+                    selectedSolarHoliday?.let { sHol ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x3D53CCF8))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("● Lễ Dương lịch: $sHol", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    val matchedLunar = events.filter {
                         !selectedLunar.isLeapMonth && it.lunarDay == selectedLunar.day && it.lunarMonth == selectedLunar.month
                     }
-                    matchedCustom.forEach { ev ->
+                    matchedLunar.forEach { ev ->
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
@@ -201,6 +239,20 @@ fun LunarCalendarScreen(
                         }
                     }
 
+                    val matchedSolar = solarEvents.filter {
+                        LunarCalendarEngine.matchesSolarEventOnDate(selectedDate, it)
+                    }
+                    matchedSolar.forEach { sev ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x3D53CCF8))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("● Sự kiện DL (${sev.timeLabel()}): ${sev.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
                     val matchedGoogle = googleUpcomingEvents.filter {
                         GoogleCalendarSyncManager.toLocalDate(it) == selectedDate
                     }
@@ -208,7 +260,7 @@ fun LunarCalendarScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x3D53CCF8))
+                                .background(Color(0x3353CCF8))
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text("● Lịch Google: ${g.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -235,7 +287,7 @@ fun LunarCalendarScreen(
             }
         }
 
-        // Monthly Calendar Grid with Dual-Color Dots (Gold = Lunar, Blue = Google) & T2/CN Start
+        // Monthly Calendar Grid with Dual-Color Dots (Gold = Lunar, Blue = Solar / Google)
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -314,11 +366,14 @@ fun LunarCalendarScreen(
                                     val lunar = LunarCalendarEngine.convertSolarToLunar(d)
                                     val isSelected = d == selectedDate
                                     val isToday = d == today
-                                    val isSpecial = lunar.isSpecialDay()
-                                    val hasCustomEvent = !lunar.isLeapMonth && events.any {
+                                    val isSpecialLunar = lunar.isSpecialDay()
+                                    val isSolarHol = showVietnameseSolarHolidays && LunarCalendarEngine.getVietnameseSolarHoliday(d) != null
+                                    val hasLunarDot = !lunar.isLeapMonth && events.any {
                                         it.lunarDay == lunar.day && it.lunarMonth == lunar.month
                                     }
-                                    val hasGoogleEvent = googleSyncEnabled && d in googleDatesSet
+                                    val hasSolarOrGoogleDot = solarEvents.any { LunarCalendarEngine.matchesSolarEventOnDate(d, it) } ||
+                                        (googleSyncEnabled && d in googleDatesSet) ||
+                                        isSolarHol
 
                                     Column(
                                         modifier = Modifier
@@ -341,15 +396,15 @@ fun LunarCalendarScreen(
                                     ) {
                                         Text(
                                             text = "$dayNum",
-                                            color = Color.White,
+                                            color = if (isSolarHol) Color(0xFF7AD7FF) else Color.White,
                                             fontSize = 14.sp,
-                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                                            fontWeight = if (isSelected || isToday || isSolarHol) FontWeight.Bold else FontWeight.Normal
                                         )
                                         Text(
                                             text = if (lunar.day == 1) "${lunar.day}/${lunar.month}" else "${lunar.day}",
-                                            color = if (isSpecial) Color(0xFFFFD86B) else Color.White.copy(alpha = 0.68f),
+                                            color = if (isSpecialLunar) Color(0xFFFFD86B) else Color.White.copy(alpha = 0.68f),
                                             fontSize = 10.sp,
-                                            fontWeight = if (isSpecial) FontWeight.Bold else FontWeight.Normal
+                                            fontWeight = if (isSpecialLunar) FontWeight.Bold else FontWeight.Normal
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Row(
@@ -357,10 +412,10 @@ fun LunarCalendarScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.height(6.dp)
                                         ) {
-                                            if (hasCustomEvent) {
+                                            if (hasLunarDot) {
                                                 Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFFD86B)))
                                             }
-                                            if (hasGoogleEvent) {
+                                            if (hasSolarOrGoogleDot) {
                                                 Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF53CCF8)))
                                             }
                                         }
@@ -372,7 +427,6 @@ fun LunarCalendarScreen(
                         }
                     }
 
-                    // Legend for 2-color dots
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         horizontalArrangement = Arrangement.End,
@@ -380,22 +434,22 @@ fun LunarCalendarScreen(
                     ) {
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFD86B)))
                         Spacer(Modifier.width(4.dp))
-                        Text("Sự kiện ÂL", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+                        Text("Âm lịch", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
                         Spacer(Modifier.width(12.dp))
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF53CCF8)))
                         Spacer(Modifier.width(4.dp))
-                        Text("Lịch Google", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+                        Text("Dương lịch / Google", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
                     }
                 }
             }
         }
 
-        // Google Upcoming Events with 1-Tap "+ ÂL" Converter
+        // Google Upcoming Events with 1-Tap "+ DL" and "+ ÂL" Buttons
         if (googleSyncEnabled && googleUpcomingEvents.isNotEmpty()) {
             item {
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Lịch Google sắp tới (Chạm +ÂL để lưu lặp âm lịch)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Lịch Google sắp tới (Lưu nhanh vào Soluna)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         googleUpcomingEvents.take(6).forEach { g ->
                             val gSolar = GoogleCalendarSyncManager.toLocalDate(g)
                             val gLunar = LunarCalendarEngine.convertSolarToLunar(gSolar)
@@ -416,25 +470,36 @@ fun LunarCalendarScreen(
                                         fontSize = 11.sp
                                     )
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(Color(0x40FFD86B))
-                                        .clickable {
-                                            prefillNewEvent = LunarEvent(
-                                                id = "",
-                                                title = g.title,
-                                                lunarDay = gLunar.day,
-                                                lunarMonth = gLunar.month,
-                                                remindDaysBefore = 3,
-                                                note = g.location.ifBlank { "Chuyển từ Lịch Google" }
-                                            )
-                                            showAddEventDialog = true
-                                        }
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) {
-                                    Text("+ ÂL", color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0x3D53CCF8))
+                                            .clickable { onImportGoogleAsSolar(g) }
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Text("+ DL", color = Color(0xFF7AD7FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0x40FFD86B))
+                                            .clickable {
+                                                editingLunar = null
+                                                editingSolar = null
+                                                dialogIsSolar = false
+                                                prefillTitle = g.title
+                                                prefillDay = gLunar.day
+                                                prefillMonth = gLunar.month
+                                                prefillYear = gSolar.year
+                                                prefillNote = g.location.ifBlank { "Chuyển từ Lịch Google" }
+                                                showUnifiedDialog = true
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Text("+ ÂL", color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -443,7 +508,7 @@ fun LunarCalendarScreen(
             }
         }
 
-        // Custom Lunar Event Reminders
+        // Unified Solar + Lunar Events & Vietnamese Solar Holiday Library Card
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -452,53 +517,133 @@ fun LunarCalendarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sự kiện & Nhắc việc Lịch Âm",
+                                text = "Sự kiện Dương lịch & Âm lịch",
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Tự đếm ngược lên Widget & đồng bộ Lịch Google",
+                                text = "Tự đồng bộ 2 chiều Google & nhắc trên Widget",
                                 color = Color.White.copy(alpha = 0.75f),
                                 fontSize = 11.sp
                             )
                         }
-                        IconButton(onClick = {
-                            prefillNewEvent = null
-                            showAddEventDialog = true
-                        }) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Thêm sự kiện", tint = Color.White)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .clickable { showSolarHolidaySheet = true }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Celebration, contentDescription = "Lễ VN", tint = Color(0xFF7AD7FF), modifier = Modifier.size(14.dp))
+                                    Text("Lễ VN", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            IconButton(onClick = {
+                                editingLunar = null
+                                editingSolar = null
+                                dialogIsSolar = true
+                                prefillTitle = ""
+                                prefillDay = selectedDate.dayOfMonth
+                                prefillMonth = selectedDate.monthValue
+                                prefillYear = selectedDate.year
+                                prefillNote = ""
+                                showUnifiedDialog = true
+                            }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Thêm sự kiện", tint = Color.White)
+                            }
                         }
                     }
 
-                    if (events.isEmpty()) {
+                    if (solarEvents.isEmpty() && events.isEmpty()) {
                         Text(
-                            text = "Chưa có sự kiện nào. Bấm dấu + để thêm ngày giỗ hoặc ngày lễ âm lịch.",
+                            text = "Chưa có sự kiện nào. Bấm + để thêm sinh nhật, ngày kỷ niệm Dương lịch hoặc ngày giỗ Âm lịch.",
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 12.sp
                         )
                     } else {
-                        events.forEach { ev ->
-                            val match = upcoming.firstOrNull { it.event.id == ev.id }
+                        // Solar Events List
+                        solarEvents.forEach { sev ->
+                            val match = upcomingSolar.firstOrNull { it.event.id == sev.id }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color.White.copy(alpha = 0.12f))
-                                    .clickable { editingEvent = ev }
+                                    .clickable {
+                                        editingSolar = sev
+                                        editingLunar = null
+                                        dialogIsSolar = true
+                                        showUnifiedDialog = true
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(ev.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0x3D53CCF8))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("DL", color = Color(0xFF7AD7FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(sev.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(
+                                        text = "${sev.dateShortLabel()} · ${sev.timeLabel()}" +
+                                            if (match != null) " (Còn ${match.daysRemaining} ngày)" else "",
+                                        color = Color(0xFF9BDFFF),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteSolarEvent(sev.id) }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        // Lunar Events List
+                        events.forEach { ev ->
+                            val match = upcomingLunar.firstOrNull { it.event.id == ev.id }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .clickable {
+                                        editingLunar = ev
+                                        editingSolar = null
+                                        dialogIsSolar = false
+                                        showUnifiedDialog = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0x40FFD86B))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("ÂL", color = Color(0xFFFFE082), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(ev.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                     Text(
                                         text = "Ngày ${ev.lunarDay}/${ev.lunarMonth} ÂL · Nhắc trước ${ev.remindDaysBefore} ngày" +
                                             if (match != null) " (Còn ${match.daysRemaining} ngày)" else "",
                                         color = Color(0xFFFFE082),
-                                        fontSize = 12.sp
+                                        fontSize = 11.5.sp
                                     )
                                 }
                                 IconButton(onClick = { onDeleteEvent(ev.id) }, modifier = Modifier.size(30.dp)) {
@@ -512,32 +657,56 @@ fun LunarCalendarScreen(
         }
     }
 
-    if (showAddEventDialog) {
-        AddLunarEventDialog(
-            initialEvent = prefillNewEvent,
-            isEditing = false,
+    if (showUnifiedDialog) {
+        UnifiedEventDialog(
+            initialIsSolar = dialogIsSolar,
+            editingLunar = editingLunar,
+            editingSolar = editingSolar,
+            prefillTitle = prefillTitle,
+            prefillDay = prefillDay,
+            prefillMonth = prefillMonth,
+            prefillYear = prefillYear,
+            prefillNote = prefillNote,
             onDismiss = {
-                showAddEventDialog = false
-                prefillNewEvent = null
+                showUnifiedDialog = false
+                editingLunar = null
+                editingSolar = null
             },
-            onSave = { title, day, month, remind, note ->
-                onAddEvent(title, day, month, remind, note)
-                showAddEventDialog = false
-                prefillNewEvent = null
+            onSaveLunar = { title, day, month, remind, note ->
+                val target = editingLunar
+                if (target != null) {
+                    onEditEvent(target.id, title, day, month, remind, note)
+                } else {
+                    onAddEvent(title, day, month, remind, note)
+                }
+                showUnifiedDialog = false
+                editingLunar = null
+            },
+            onSaveSolar = { title, day, month, year, recurring, allDay, hour, minute, remind, note ->
+                val target = editingSolar
+                if (target != null) {
+                    onEditSolarEvent(target.id, title, day, month, year, recurring, allDay, hour, minute, remind, note)
+                } else {
+                    onAddSolarEvent(title, day, month, year, recurring, allDay, hour, minute, remind, note)
+                }
+                showUnifiedDialog = false
+                editingSolar = null
             }
         )
     }
-    editingEvent?.let { target ->
-        AddLunarEventDialog(
-            initialEvent = target,
-            isEditing = true,
-            onDismiss = { editingEvent = null },
-            onSave = { title, day, month, remind, note ->
-                onEditEvent(target.id, title, day, month, remind, note)
-                editingEvent = null
-            }
+
+    if (showSolarHolidaySheet) {
+        VietnameseSolarHolidayDialog(
+            showHolidaysOnGrid = showVietnameseSolarHolidays,
+            existingSolarEvents = solarEvents,
+            onToggleShow = onToggleShowSolarHolidays,
+            onAddHoliday = { preset ->
+                onAddSolarEvent(preset.title, preset.day, preset.month, today.year, true, true, 9, 0, 3, "Ngày lễ Dương lịch Việt Nam")
+            },
+            onDismiss = { showSolarHolidaySheet = false }
         )
     }
+
     if (showConverterDialog) {
         QuickSolarToLunarDialog(
             initialDate = selectedDate,
@@ -549,6 +718,262 @@ fun LunarCalendarScreen(
             }
         )
     }
+}
+
+@Composable
+private fun VietnameseSolarHolidayDialog(
+    showHolidaysOnGrid: Boolean,
+    existingSolarEvents: List<SolarEvent>,
+    onToggleShow: (Boolean) -> Unit,
+    onAddHoliday: (com.soluna.weather.data.model.SolarHolidayPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF13223D),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Ngày lễ Dương lịch Việt Nam") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hiện trên Lịch & Tóm tắt sáng", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = showHolidaysOnGrid, onCheckedChange = onToggleShow)
+                }
+                Text("Chạm + để thêm vào danh sách nhắc việc & đồng bộ Google:", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.74f))
+                LunarCalendarEngine.vietnameseSolarHolidays.forEach { preset ->
+                    val alreadyAdded = existingSolarEvents.any {
+                        it.day == preset.day && it.month == preset.month && it.title.equals(preset.title, ignoreCase = true)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .clickable(enabled = !alreadyAdded) { onAddHoliday(preset) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(preset.title, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text("Ngày ${preset.day}/${preset.month} hàng năm", color = Color(0xFF9BDFFF), fontSize = 11.sp)
+                        }
+                        Text(
+                            text = if (alreadyAdded) "✓ Đã thêm" else "+ Thêm",
+                            color = if (alreadyAdded) Color(0xFF9BFFB8) else Color(0xFF53CCF8),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Đóng", color = Color(0xFF7AD7FF)) }
+        }
+    )
+}
+
+@Composable
+private fun UnifiedEventDialog(
+    initialIsSolar: Boolean,
+    editingLunar: LunarEvent?,
+    editingSolar: SolarEvent?,
+    prefillTitle: String,
+    prefillDay: Int,
+    prefillMonth: Int,
+    prefillYear: Int,
+    prefillNote: String,
+    onDismiss: () -> Unit,
+    onSaveLunar: (String, Int, Int, Int, String) -> Unit,
+    onSaveSolar: (String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit
+) {
+    val context = LocalContext.current
+    val isEditing = editingLunar != null || editingSolar != null
+    var isSolar by remember(editingLunar, editingSolar, initialIsSolar) {
+        mutableStateOf(
+            when {
+                editingSolar != null -> true
+                editingLunar != null -> false
+                else -> initialIsSolar
+            }
+        )
+    }
+
+    var title by remember {
+        mutableStateOf(editingSolar?.title ?: editingLunar?.title ?: prefillTitle)
+    }
+    var dayText by remember {
+        mutableStateOf((editingSolar?.day ?: editingLunar?.lunarDay ?: prefillDay).toString())
+    }
+    var monthText by remember {
+        mutableStateOf((editingSolar?.month ?: editingLunar?.lunarMonth ?: prefillMonth).toString())
+    }
+    var yearText by remember {
+        mutableStateOf((editingSolar?.year ?: prefillYear).toString())
+    }
+    var isYearlyRecurring by remember {
+        mutableStateOf(editingSolar?.isYearlyRecurring ?: true)
+    }
+    var isAllDay by remember {
+        mutableStateOf(editingSolar?.isAllDay ?: true)
+    }
+    var hour by remember {
+        mutableIntStateOf(editingSolar?.hour ?: 9)
+    }
+    var minute by remember {
+        mutableIntStateOf(editingSolar?.minute ?: 0)
+    }
+    var remindText by remember {
+        mutableStateOf((editingSolar?.remindDaysBefore ?: editingLunar?.remindDaysBefore ?: 3).toString())
+    }
+    var note by remember {
+        mutableStateOf(editingSolar?.note ?: editingLunar?.note ?: prefillNote)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF13223D),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text(if (!isEditing) "Thêm sự kiện Lịch" else "Sửa sự kiện Lịch") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                if (!isEditing) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(true to "Dương lịch", false to "Âm lịch").forEach { (solarTab, lbl) ->
+                            val active = isSolar == solarTab
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (active) Color(0xFF53CCF8) else Color.Transparent)
+                                    .clickable { isSolar = solarTab }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = if (active) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(if (isSolar) "Tên sự kiện (VD: Sinh nhật, Họp...)" else "Tên sự kiện (VD: Ngày giỗ, Rằm...)") },
+                    singleLine = true,
+                    colors = solunaGlassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (isSolar) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = dayText, onValueChange = { dayText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
+                        OutlinedTextField(value = monthText, onValueChange = { monthText = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
+                        if (!isYearlyRecurring) {
+                            OutlinedTextField(value = yearText, onValueChange = { yearText = it.filter(Char::isDigit).take(4) }, label = { Text("Năm") }, modifier = Modifier.weight(1.3f), singleLine = true, colors = solunaGlassTextFieldColors())
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(true to "Lặp hàng năm", false to "Một lần").forEach { (rec, lbl) ->
+                            val sel = isYearlyRecurring == rec
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.10f))
+                                    .clickable { isYearlyRecurring = rec }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = Color.White, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(true to "Cả ngày", false to "Giờ: ${"%02d:%02d".format(hour, minute)}").forEach { (allD, lbl) ->
+                            val sel = isAllDay == allD
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.10f))
+                                    .clickable {
+                                        isAllDay = allD
+                                        if (!allD) {
+                                            TimePickerDialog(context, { _, h, m -> hour = h; minute = m }, hour, minute, true).show()
+                                        }
+                                    }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = Color.White, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = dayText, onValueChange = { dayText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày ÂL") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
+                        OutlinedTextField(value = monthText, onValueChange = { monthText = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng ÂL") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
+                    }
+                }
+
+                OutlinedTextField(
+                    value = remindText,
+                    onValueChange = { remindText = it.filter(Char::isDigit).take(1) },
+                    label = { Text("Nhắc trước (0–7 ngày)") },
+                    singleLine = true,
+                    colors = solunaGlassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Ghi chú (tùy chọn)") },
+                    singleLine = true,
+                    colors = solunaGlassTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val d = dayText.toIntOrNull() ?: 1
+                val m = monthText.toIntOrNull() ?: 1
+                val y = yearText.toIntOrNull() ?: LocalDate.now().year
+                val rem = remindText.toIntOrNull() ?: 3
+                if (isSolar) {
+                    onSaveSolar(title, d, m, y, isYearlyRecurring, isAllDay, hour, minute, rem, note)
+                } else {
+                    onSaveLunar(title, d, m, rem, note)
+                }
+            }) { Text("Lưu", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy", color = Color.White.copy(alpha = 0.8f)) }
+        }
+    )
 }
 
 @Composable
@@ -619,53 +1044,6 @@ private fun QuickSolarToLunarDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Đóng", color = Color.White.copy(alpha = 0.8f)) }
-        }
-    )
-}
-
-@Composable
-private fun AddLunarEventDialog(
-    initialEvent: LunarEvent?,
-    isEditing: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String, Int, Int, Int, String) -> Unit
-) {
-    var title by remember(initialEvent) { mutableStateOf(initialEvent?.title ?: "") }
-    var dayText by remember(initialEvent) { mutableStateOf((initialEvent?.lunarDay ?: 15).toString()) }
-    var monthText by remember(initialEvent) { mutableStateOf((initialEvent?.lunarMonth ?: 8).toString()) }
-    var remindText by remember(initialEvent) { mutableStateOf((initialEvent?.remindDaysBefore ?: 3).toString()) }
-    var note by remember(initialEvent) { mutableStateOf(initialEvent?.note ?: "") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF13223D),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = { Text(if (!isEditing) "Thêm sự kiện Lịch Âm" else "Sửa sự kiện Lịch Âm") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Tên sự kiện (VD: Ngày giỗ, Rằm...)") }, singleLine = true, colors = solunaGlassTextFieldColors())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = dayText, onValueChange = { dayText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày ÂL") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
-                    OutlinedTextField(value = monthText, onValueChange = { monthText = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng ÂL") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
-                }
-                OutlinedTextField(value = remindText, onValueChange = { remindText = it.filter(Char::isDigit).take(1) }, label = { Text("Nhắc trước (ngày)") }, singleLine = true, colors = solunaGlassTextFieldColors())
-                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Ghi chú (tùy chọn)") }, singleLine = true, colors = solunaGlassTextFieldColors())
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    title,
-                    dayText.toIntOrNull() ?: 1,
-                    monthText.toIntOrNull() ?: 1,
-                    remindText.toIntOrNull() ?: 3,
-                    note
-                )
-            }) { Text("Lưu", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = Color.White.copy(alpha = 0.8f)) }
         }
     )
 }

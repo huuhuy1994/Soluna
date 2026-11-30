@@ -112,6 +112,9 @@ fun WeatherScreen(
     val upcomingEvents = remember(today, state.settings.safeLunarEvents()) {
         LunarCalendarEngine.findUpcomingLunarEvents(today, state.settings.safeLunarEvents(), 7)
     }
+    val upcomingSolarEvents = remember(today, state.settings.safeSolarEvents()) {
+        LunarCalendarEngine.findUpcomingSolarEvents(today, state.settings.safeSolarEvents(), 7)
+    }
 
     val listState = rememberLazyListState()
     val showCollapsedHeader by remember {
@@ -284,7 +287,27 @@ fun WeatherScreen(
                             }
                         }
 
-                        upcomingEvents.firstOrNull()?.let { up ->
+                        val upLunar = upcomingEvents.firstOrNull()
+                        val upSolar = upcomingSolarEvents.firstOrNull()
+                        val showSolarFirst = upSolar != null && (upLunar == null || upSolar.daysRemaining <= upLunar.daysRemaining)
+                        if (showSolarFirst && upSolar != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color(0x3D53CCF8))
+                                    .clickable { onOpenLunarTab() }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                val countdown = if (upSolar.daysRemaining == 0) "Hôm nay" else "Còn ${upSolar.daysRemaining} ngày"
+                                Text(
+                                    text = "$countdown: ${upSolar.event.title} (${upSolar.event.day}/${upSolar.event.month})",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        } else if (upLunar != null) {
                             Spacer(Modifier.height(8.dp))
                             Box(
                                 modifier = Modifier
@@ -293,9 +316,9 @@ fun WeatherScreen(
                                     .clickable { onOpenLunarTab() }
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                val countdown = if (up.daysRemaining == 0) "Hôm nay" else "Còn ${up.daysRemaining} ngày"
+                                val countdown = if (upLunar.daysRemaining == 0) "Hôm nay" else "Còn ${upLunar.daysRemaining} ngày"
                                 Text(
-                                    text = "$countdown: ${up.event.title} (${up.event.lunarDay}/${up.event.lunarMonth} ÂL)",
+                                    text = "$countdown: ${upLunar.event.title} (${upLunar.event.lunarDay}/${upLunar.event.lunarMonth} ÂL)",
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold

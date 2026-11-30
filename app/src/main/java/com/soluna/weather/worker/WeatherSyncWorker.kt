@@ -25,25 +25,29 @@ class WeatherSyncWorker(
 
     override suspend fun doWork(): Result {
         val repo = WeatherRepository(applicationContext)
-        val settings = repo.getSettings()
+        var settings = repo.getSettings()
         val force = inputData.getBoolean(KEY_FORCE, false)
 
         val result = repo.refreshWeather(forceNetwork = force)
         val snapshot = result.getOrNull() ?: repo.getSmartCachedWeather()
 
-        // Background 2-way Google Calendar refresh
         if (settings.googleCalendarSyncEnabled && GoogleCalendarSyncManager.hasCalendarPermissions(applicationContext)) {
             runCatching {
                 val calRes = GoogleCalendarSyncManager.syncWithGoogleCalendar(
                     context = applicationContext,
                     calendarIds = settings.safeSelectedCalendarIds(),
                     lunarEvents = settings.safeLunarEvents(),
+                    solarEvents = settings.safeSolarEvents(),
                     pushLunarEvents = settings.googleCalendarPushLunar,
+                    pushSolarEvents = settings.isPushSolarEnabled(),
                     pullUpcomingEvents = settings.googleCalendarPullEvents,
                     filterKeyword = settings.safeCalendarFilterKeyword()
                 )
                 calRes.getOrNull()?.let { syncOut ->
                     repo.storage.saveCachedGoogleEvents(syncOut.pulledEvents)
+                    syncOut.updatedLinkedSolarEvents?.let { reconciled ->
+                        settings = repo.updateSettings { it.copy(solarEvents = reconciled) }
+                    }
                 }
             }
         }

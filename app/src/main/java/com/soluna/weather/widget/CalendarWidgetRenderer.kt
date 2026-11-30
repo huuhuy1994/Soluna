@@ -163,12 +163,17 @@ object CalendarWidgetRenderer {
         val today = LocalDate.now()
         val lunarToday = LunarCalendarEngine.convertSolarToLunar(today)
         val lunarEvents = settings.safeLunarEvents()
+        val solarEvents = settings.safeSolarEvents()
         val upcomingLunar = LunarCalendarEngine.findUpcomingLunarEvents(today, lunarEvents, 60).firstOrNull()
+        val upcomingSolar = LunarCalendarEngine.findUpcomingSolarEvents(today, solarEvents, 60).firstOrNull()
         val cachedGoogle = if (settings.googleCalendarSyncEnabled && settings.googleCalendarPullEvents) {
             storage.loadCachedGoogleEvents()
         } else emptyList()
 
-        val summarySpannable = buildNearestSummary(today, lunarToday, upcomingLunar, cachedGoogle, goldInk, googleBlueInk, primaryInk)
+        val summarySpannable = buildNearestSummary(
+            today, lunarToday, upcomingLunar, upcomingSolar, cachedGoogle,
+            settings.isSolarHolidaysShown(), goldInk, googleBlueInk, primaryInk
+        )
 
         when (size) {
             CalendarWidgetSize.LUNAR_2X2, CalendarWidgetSize.LUNAR_4X2 -> {
@@ -300,7 +305,9 @@ object CalendarWidgetRenderer {
                         val hasLunarPersonal = !l.isLeapMonth && lunarEvents.any {
                             it.lunarDay == l.day && it.lunarMonth == l.month
                         }
-                        val hasGoogleEvent = d in googleDatesInMonth
+                        val hasGoogleEvent = d in googleDatesInMonth ||
+                            solarEvents.any { LunarCalendarEngine.matchesSolarEventOnDate(d, it) } ||
+                            (settings.isSolarHolidaysShown() && LunarCalendarEngine.getVietnameseSolarHoliday(d) != null)
 
                         rv.setViewVisibility(cellIds[i], View.VISIBLE)
                         rv.setInt(
@@ -359,7 +366,9 @@ object CalendarWidgetRenderer {
         today: LocalDate,
         lunarToday: com.soluna.weather.data.model.LunarDate,
         upcomingLunar: com.soluna.weather.data.model.UpcomingLunarEvent?,
+        upcomingSolar: com.soluna.weather.data.model.UpcomingSolarEvent?,
         googleEvents: List<com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem>,
+        showSolarHolidays: Boolean,
         goldInk: Int,
         blueInk: Int,
         primaryInk: Int
@@ -367,15 +376,26 @@ object CalendarWidgetRenderer {
         val nowMillis = System.currentTimeMillis()
         val nextGoogle = googleEvents.firstOrNull { it.startMillis >= nowMillis - 3600_000L }
         val googleDays = nextGoogle?.let {
-            val gDate = Instant.ofEpochMilli(it.startMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+            val gDate = GoogleCalendarSyncManager.toLocalDate(it)
             ChronoUnit.DAYS.between(today, gDate).toInt().coerceAtLeast(0)
         }
-        val lunarDays = upcomingLunar?.daysRemaining
+        val lunarDays = upcomingLunar?.daysRemaining ?: Int.MAX_VALUE
+        val solarDays = upcomingSolar?.daysRemaining ?: Int.MAX_VALUE
+        val gDays = googleDays ?: Int.MAX_VALUE
+        val minDays = minOf(lunarDays, solarDays, gDays)
 
-        val pickGoogle = nextGoogle != null && (lunarDays == null || (googleDays != null && googleDays <= lunarDays))
+        val solarHolidayToday = if (showSolarHolidays) LunarCalendarEngine.getVietnameseSolarHoliday(today) else null
 
         return when {
-            pickGoogle && nextGoogle != null -> {
+            minDays != Int.MAX_VALUE && solarDays == minDays && upcomingSolar != null -> {
+                val prefix = if (upcomingSolar.daysRemaining == 0) "Hôm nay (${upcomingSolar.event.timeLabel()})" else "Còn ${upcomingSolar.daysRemaining}n"
+                val txt = "● $prefix · ${upcomingSolar.event.title}"
+                SpannableString(txt).apply {
+                    setSpan(ForegroundColorSpan(blueInk), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(primaryInk), 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            minDays != Int.MAX_VALUE && gDays == minDays && nextGoogle != null -> {
                 val timeLbl = GoogleCalendarSyncManager.formatEventTimeShort(nextGoogle)
                 val txt = "● $timeLbl · ${nextGoogle.title}"
                 SpannableString(txt).apply {
@@ -383,12 +403,18 @@ object CalendarWidgetRenderer {
                     setSpan(ForegroundColorSpan(primaryInk), 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            upcomingLunar != null -> {
+            minDays != Int.MAX_VALUE && upcomingLunar != null -> {
                 val prefix = if (upcomingLunar.daysRemaining == 0) "Hôm nay" else "Còn ${upcomingLunar.daysRemaining}n"
                 val txt = "● $prefix · ${upcomingLunar.event.title} (${upcomingLunar.event.lunarDay}/${upcomingLunar.event.lunarMonth} ÂL)"
                 SpannableString(txt).apply {
                     setSpan(ForegroundColorSpan(goldInk), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(ForegroundColorSpan(primaryInk), 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            solarHolidayToday != null -> {
+                val txt = "● Hôm nay: $solarHolidayToday"
+                SpannableString(txt).apply {
+                    setSpan(ForegroundColorSpan(blueInk), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
             lunarToday.holidayName != null -> {

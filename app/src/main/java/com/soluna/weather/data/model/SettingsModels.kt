@@ -158,8 +158,10 @@ data class SolunaSettings(
     val liveAtmosphereEnabled: Boolean? = true,
     val windUnitMs: Boolean = false,
     val weekStartsSunday: Boolean = false,
+    val showVietnameseSolarHolidays: Boolean? = true,
     val googleCalendarSyncEnabled: Boolean = false,
     val googleCalendarPushLunar: Boolean = true,
+    val googleCalendarPushSolar: Boolean? = true,
     val googleCalendarPullEvents: Boolean = true,
     val googleCalendarId: Long = 1L,
     val selectedGoogleCalendarIds: List<Long>? = null,
@@ -178,7 +180,8 @@ data class SolunaSettings(
             remindDaysBefore = 3,
             note = "Chúc mừng năm mới"
         )
-    )
+    ),
+    val solarEvents: List<SolarEvent>? = emptyList()
 ) {
     fun safeLocations(): List<SavedLocation> = savedLocations?.takeIf { it.isNotEmpty() } ?: listOf(
         SavedLocation("hanoi_default", "Hà Nội", "Việt Nam", 21.0285, 105.8542)
@@ -190,6 +193,8 @@ data class SolunaSettings(
     }
 
     fun isCommuteEnabled(): Boolean = commuteEnabled != false
+    fun isPushSolarEnabled(): Boolean = googleCalendarPushSolar != false
+    fun isSolarHolidaysShown(): Boolean = showVietnameseSolarHolidays != false
     fun safeGoogleCalendarId(): Long = if (googleCalendarId <= 0L) 1L else googleCalendarId
     fun safeSelectedCalendarIds(): List<Long> =
         selectedGoogleCalendarIds?.filter { it > 0L }?.takeIf { it.isNotEmpty() } ?: listOf(safeGoogleCalendarId())
@@ -202,10 +207,11 @@ data class SolunaSettings(
     fun safeIconVariant(): AppIconVariant = iconVariant ?: AppIconVariant.DEFAULT
     fun safeWidgetStyle(): WidgetStyleConfig = widgetStyle ?: WidgetStyleConfig()
     fun safeLunarEvents(): List<LunarEvent> = lunarEvents.orEmpty()
+    fun safeSolarEvents(): List<SolarEvent> = solarEvents.orEmpty()
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 13,
+    val version: Int = 14,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val settings: SolunaSettings
 )

@@ -9,6 +9,7 @@ import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.AppIconVariant
 import com.soluna.weather.data.model.LunarEvent
 import com.soluna.weather.data.model.SavedLocation
+import com.soluna.weather.data.model.SolarEvent
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.data.model.WidgetStyleConfig
@@ -22,6 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 
 data class SolunaUiState(
@@ -174,6 +179,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(statusMessage = "Đã đổi biểu tượng sang ${variant.label}")
     }
 
+    // --- Lunar Events ---
     fun addLunarEvent(title: String, day: Int, month: Int, remindBefore: Int, note: String) {
         if (title.isBlank()) return
         val newEv = LunarEvent(
@@ -220,9 +226,115 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // --- Solar Events ---
+    fun addSolarEvent(
+        title: String,
+        day: Int,
+        month: Int,
+        year: Int,
+        isYearlyRecurring: Boolean,
+        isAllDay: Boolean,
+        hour: Int,
+        minute: Int,
+        remindBefore: Int,
+        note: String,
+        googleEventId: String? = null
+    ) {
+        if (title.isBlank()) return
+        val newEv = SolarEvent(
+            id = UUID.randomUUID().toString(),
+            title = title.trim(),
+            day = day.coerceIn(1, 31),
+            month = month.coerceIn(1, 12),
+            year = year.coerceIn(1900, 2100),
+            isYearlyRecurring = isYearlyRecurring,
+            isAllDay = isAllDay,
+            hour = hour.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            remindDaysBefore = remindBefore.coerceIn(0, 7),
+            note = note.trim(),
+            googleEventId = googleEventId
+        )
+        updateSettings { s ->
+            val filtered = if (!googleEventId.isNullOrBlank()) {
+                s.safeSolarEvents().filterNot { it.googleEventId == googleEventId }
+            } else s.safeSolarEvents()
+            s.copy(solarEvents = filtered + newEv)
+        }
+        autoSyncIfEnabled()
+    }
+
+    fun importGoogleEventAsSolar(item: GoogleUpcomingCalendarItem) {
+        val zone = if (item.isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()
+        val dt = Instant.ofEpochMilli(item.startMillis).atZone(zone)
+        addSolarEvent(
+            title = item.title,
+            day = dt.dayOfMonth,
+            month = dt.monthValue,
+            year = dt.year,
+            isYearlyRecurring = false,
+            isAllDay = item.isAllDay,
+            hour = if (item.isAllDay) 9 else dt.hour,
+            minute = if (item.isAllDay) 0 else dt.minute,
+            remindDaysBefore = 1,
+            note = item.location.ifBlank { "Đồng bộ từ Lịch Google" },
+            googleEventId = if (item.eventId > 0L) item.eventId.toString() else null
+        )
+        _uiState.value = _uiState.value.copy(statusMessage = "Đã lưu '${item.title}' vào sự kiện Dương lịch!")
+    }
+
+    fun updateSolarEvent(
+        id: String,
+        title: String,
+        day: Int,
+        month: Int,
+        year: Int,
+        isYearlyRecurring: Boolean,
+        isAllDay: Boolean,
+        hour: Int,
+        minute: Int,
+        remindBefore: Int,
+        note: String
+    ) {
+        if (title.isBlank()) return
+        updateSettings { s ->
+            s.copy(
+                solarEvents = s.safeSolarEvents().map { ev ->
+                    if (ev.id == id) ev.copy(
+                        title = title.trim(),
+                        day = day.coerceIn(1, 31),
+                        month = month.coerceIn(1, 12),
+                        year = year.coerceIn(1900, 2100),
+                        isYearlyRecurring = isYearlyRecurring,
+                        isAllDay = isAllDay,
+                        hour = hour.coerceIn(0, 23),
+                        minute = minute.coerceIn(0, 59),
+                        remindDaysBefore = remindBefore.coerceIn(0, 7),
+                        note = note.trim()
+                    ) else ev
+                }
+            )
+        }
+        autoSyncIfEnabled()
+    }
+
+    fun deleteSolarEvent(id: String) {
+        val prevSettings = _uiState.value.settings
+        updateSettings { s -> s.copy(solarEvents = s.safeSolarEvents().filterNot { it.id == id }) }
+        if (prevSettings.googleCalendarSyncEnabled && prevSettings.isPushSolarEnabled()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                GoogleCalendarSyncManager.deleteSolunaSolarEventById(
+                    getApplication(),
+                    prevSettings.safeSelectedCalendarIds(),
+                    id
+                )
+            }
+        }
+    }
+
     private fun autoSyncIfEnabled() {
         val s = _uiState.value.settings
-        if (s.googleCalendarSyncEnabled && s.googleCalendarPushLunar &&
+        if (s.googleCalendarSyncEnabled && (s.googleCalendarPushLunar || s.isPushSolarEnabled()) &&
             GoogleCalendarSyncManager.hasCalendarPermissions(getApplication())
         ) {
             syncGoogleCalendarNow(silent = true)
@@ -236,7 +348,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         res.onSuccess { restored ->
             _uiState.value = _uiState.value.copy(
                 settings = restored,
-                statusMessage = "Khôi phục cấu hình & sự kiện Lịch Âm thành công!"
+                statusMessage = "Khôi phục cấu hình & sự kiện thành công!"
             )
             refreshWeather(force = true)
         }.onFailure {
@@ -284,6 +396,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun syncGoogleCalendarNow(
         pushLunar: Boolean? = null,
+        pushSolar: Boolean? = null,
         pullEvents: Boolean? = null,
         silent: Boolean = false
     ) {
@@ -297,26 +410,34 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             _uiState.value = _uiState.value.copy(isSyncingCalendar = true)
-            val doPush = pushLunar ?: s.googleCalendarPushLunar
+            val doPushLunar = pushLunar ?: s.googleCalendarPushLunar
+            val doPushSolar = pushSolar ?: s.isPushSolarEnabled()
             val doPull = pullEvents ?: s.googleCalendarPullEvents
             val res = GoogleCalendarSyncManager.syncWithGoogleCalendar(
                 context = ctx,
                 calendarIds = s.safeSelectedCalendarIds(),
                 lunarEvents = s.safeLunarEvents(),
-                pushLunarEvents = doPush,
+                solarEvents = s.safeSolarEvents(),
+                pushLunarEvents = doPushLunar,
+                pushSolarEvents = doPushSolar,
                 pullUpcomingEvents = doPull,
                 filterKeyword = s.safeCalendarFilterKeyword()
             )
             res.onSuccess { syncRes ->
                 val cals = GoogleCalendarSyncManager.getAvailableCalendars(ctx)
                 repo.storage.saveCachedGoogleEvents(syncRes.pulledEvents)
+                var latestSettings = _uiState.value.settings
+                syncRes.updatedLinkedSolarEvents?.let { reconciled ->
+                    latestSettings = repo.updateSettings { it.copy(solarEvents = reconciled) }
+                }
                 _uiState.value = _uiState.value.copy(
+                    settings = latestSettings,
                     isSyncingCalendar = false,
                     googleCalendars = cals,
                     googleUpcomingEvents = syncRes.pulledEvents,
                     statusMessage = if (silent) null else syncRes.statusSummary
                 )
-                WidgetRenderer.updateAllWidgets(ctx, _uiState.value.weather, s)
+                WidgetRenderer.updateAllWidgets(ctx, _uiState.value.weather, latestSettings)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     isSyncingCalendar = false,
@@ -332,7 +453,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             val res = GoogleCalendarSyncManager.deleteAllSolunaEvents(ctx)
             res.onSuccess { count ->
                 _uiState.value = _uiState.value.copy(
-                    statusMessage = if (count > 0) "Đã xóa $count sự kiện Âm lịch do Soluna tạo trên Google" else "Không có sự kiện nào của Soluna trên Lịch Google"
+                    statusMessage = if (count > 0) "Đã xóa $count sự kiện do Soluna tạo trên Google" else "Không có sự kiện nào của Soluna trên Lịch Google"
                 )
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(

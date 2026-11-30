@@ -265,9 +265,15 @@ fun SettingsScreen(
                     if (settings.googleCalendarSyncEnabled) {
                         SettingSwitch(
                             title = "Đẩy sự kiện Âm lịch lên Google",
-                            subtitle = "Tự tạo sự kiện & nhắc trước vào lịch chính đã chọn",
+                            subtitle = "Tự tạo sự kiện Âm lịch & nhắc trước vào lịch đã chọn",
                             checked = settings.googleCalendarPushLunar
                         ) { c -> onUpdateSettings { it.copy(googleCalendarPushLunar = c) } }
+
+                        SettingSwitch(
+                            title = "Đẩy sự kiện Dương lịch lên Google",
+                            subtitle = "Đồng bộ sinh nhật, kỷ niệm & lịch hẹn Dương lịch sang Google",
+                            checked = settings.isPushSolarEnabled()
+                        ) { c -> onUpdateSettings { it.copy(googleCalendarPushSolar = c) } }
 
                         SettingSwitch(
                             title = "Đọc lịch Google sắp tới (45 ngày)",
@@ -339,7 +345,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(99.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.20f))
                             ) {
-                                Text("Dọn sự kiện ÂL", color = Color.White, fontSize = 12.sp)
+                                Text("Dọn sự kiện", color = Color.White, fontSize = 12.sp)
                             }
                         }
                     }
@@ -376,6 +382,12 @@ fun SettingsScreen(
                             Text("Mở thử", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    SettingSwitch(
+                        title = "Ngày lễ Dương lịch Việt Nam",
+                        subtitle = "Hiển thị 8/3, 30/4, 1/5, 2/9, 20/10, 20/11... trên Lịch & Morning Brief",
+                        checked = settings.isSolarHolidaysShown()
+                    ) { c -> onUpdateSettings { it.copy(showVietnameseSolarHolidays = c) } }
 
                     // First day of week selector (Monday / Sunday)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -559,7 +571,7 @@ fun SettingsScreen(
             title = { Text("Xóa sự kiện Soluna trên Google?") },
             text = {
                 Text(
-                    "Thao tác này sẽ xóa toàn bộ các sự kiện Âm lịch mang thẻ [SolunaLunar] mà Soluna đã đẩy lên Lịch Google của bạn. Sự kiện lưu trong Soluna và các lịch cá nhân khác trên Google vẫn được giữ nguyên.",
+                    "Thao tác này sẽ xóa toàn bộ các sự kiện mang thẻ [SolunaLunar] và [SolunaSolar] mà Soluna đã đẩy lên Lịch Google của bạn. Sự kiện lưu trong Soluna và các lịch cá nhân khác trên Google vẫn được giữ nguyên.",
                     fontSize = 13.sp
                 )
             },

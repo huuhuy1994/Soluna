@@ -1,5 +1,7 @@
 package com.soluna.weather.data.model
 
+import java.time.LocalDate
+
 data class LunarDate(
     val day: Int,
     val month: Int,
@@ -35,4 +37,43 @@ data class LunarEvent(
 data class UpcomingLunarEvent(
     val event: LunarEvent,
     val daysRemaining: Int
+)
+
+data class SolarEvent(
+    val id: String,
+    val title: String,
+    val day: Int,
+    val month: Int,
+    val year: Int = 2026,
+    val isYearlyRecurring: Boolean = true,
+    val isAllDay: Boolean = true,
+    val hour: Int = 9,
+    val minute: Int = 0,
+    val remindDaysBefore: Int = 3,
+    val note: String = "",
+    val googleEventId: String? = null
+) {
+    fun timeLabel(): String = if (isAllDay) {
+        "Cả ngày"
+    } else {
+        "%02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+    }
+
+    fun dateShortLabel(): String = if (isYearlyRecurring) {
+        "$day/$month (Hàng năm)"
+    } else {
+        "$day/$month/$year"
+    }
+}
+
+data class UpcomingSolarEvent(
+    val event: SolarEvent,
+    val targetDate: LocalDate,
+    val daysRemaining: Int
+)
+
+data class SolarHolidayPreset(
+    val day: Int,
+    val month: Int,
+    val title: String
 )

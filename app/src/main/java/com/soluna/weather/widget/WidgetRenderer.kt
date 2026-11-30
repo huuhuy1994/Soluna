@@ -99,6 +99,7 @@ object WidgetRenderer {
         val today = LocalDate.now()
         val lunar = LunarCalendarEngine.convertSolarToLunar(today)
         val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
+        val upcomingSolarEv = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 3).firstOrNull()
 
         val style = settings.safeWidgetStyle()
         val isMultiTier = size == WidgetSize.SIZE_5X3 || size == WidgetSize.SIZE_4X3
@@ -178,8 +179,14 @@ object WidgetRenderer {
         val (_, aqiColorLong) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
         val aqiColorInt = aqiColorLong.toInt()
 
-        val isSpecialLunar = lunar.isSpecialDay() || upcomingEvent != null
+        val pickSolarBadge = upcomingSolarEv != null &&
+            upcomingSolarEv.daysRemaining <= upcomingSolarEv.event.remindDaysBefore &&
+            (upcomingEvent == null || upcomingSolarEv.daysRemaining <= upcomingEvent.daysRemaining)
+        val isSpecialLunar = lunar.isSpecialDay() || upcomingEvent != null || pickSolarBadge
         val lunarRaw = when {
+            pickSolarBadge && upcomingSolarEv != null && upcomingSolarEv.daysRemaining == 0 -> upcomingSolarEv.event.title
+            pickSolarBadge && upcomingSolarEv != null ->
+                "Còn ${upcomingSolarEv.daysRemaining}n · ${upcomingSolarEv.event.title}"
             upcomingEvent != null && upcomingEvent.daysRemaining == 0 -> upcomingEvent.event.title
             upcomingEvent != null && upcomingEvent.daysRemaining <= upcomingEvent.event.remindDaysBefore ->
                 "Còn ${upcomingEvent.daysRemaining}n · ${upcomingEvent.event.title}"
