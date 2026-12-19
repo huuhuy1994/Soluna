@@ -302,21 +302,29 @@ object LunarCalendarEngine {
     }
 
     fun nextOccurrenceForSolarEvent(today: LocalDate, ev: SolarEvent): LocalDate? {
-        return if (ev.isYearlyRecurring) {
-            val thisYear = safeSolarDate(today.year, ev.month, ev.day)
-            if (!thisYear.isBefore(today)) thisYear else safeSolarDate(today.year + 1, ev.month, ev.day)
-        } else {
-            val exact = safeSolarDate(ev.year, ev.month, ev.day)
-            if (!exact.isBefore(today)) exact else null
+        return when (ev.effectiveRecurrence()) {
+            "MONTHLY" -> {
+                // Lặp vào cùng ngày mỗi tháng; tháng ngắn hơn thì kẹp về ngày cuối tháng (31 -> 28/29/30)
+                val thisMonth = safeSolarDate(today.year, today.monthValue, ev.day)
+                if (!thisMonth.isBefore(today)) thisMonth
+                else today.plusMonths(1).let { safeSolarDate(it.year, it.monthValue, ev.day) }
+            }
+            "YEARLY" -> {
+                val thisYear = safeSolarDate(today.year, ev.month, ev.day)
+                if (!thisYear.isBefore(today)) thisYear else safeSolarDate(today.year + 1, ev.month, ev.day)
+            }
+            else -> {
+                val exact = safeSolarDate(ev.year, ev.month, ev.day)
+                if (!exact.isBefore(today)) exact else null
+            }
         }
     }
 
     fun matchesSolarEventOnDate(date: LocalDate, ev: SolarEvent): Boolean {
-        return if (ev.isYearlyRecurring) {
-            val candidate = safeSolarDate(date.year, ev.month, ev.day)
-            candidate == date
-        } else {
-            safeSolarDate(ev.year, ev.month, ev.day) == date
+        return when (ev.effectiveRecurrence()) {
+            "MONTHLY" -> safeSolarDate(date.year, date.monthValue, ev.day) == date
+            "YEARLY" -> safeSolarDate(date.year, ev.month, ev.day) == date
+            else -> safeSolarDate(ev.year, ev.month, ev.day) == date
         }
     }
 

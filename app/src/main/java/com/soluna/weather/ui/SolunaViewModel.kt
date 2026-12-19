@@ -243,7 +243,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         day: Int,
         month: Int,
         year: Int,
-        isYearlyRecurring: Boolean,
+        recurrence: String,
         isAllDay: Boolean,
         hour: Int,
         minute: Int,
@@ -258,13 +258,14 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             day = day.coerceIn(1, 31),
             month = month.coerceIn(1, 12),
             year = year.coerceIn(1900, 2100),
-            isYearlyRecurring = isYearlyRecurring,
+            isYearlyRecurring = recurrence == "YEARLY",
             isAllDay = isAllDay,
             hour = hour.coerceIn(0, 23),
             minute = minute.coerceIn(0, 59),
             remindDaysBefore = remindBefore.coerceIn(0, 7),
             note = note.trim(),
-            googleEventId = googleEventId
+            googleEventId = googleEventId,
+            recurrence = recurrence
         )
         updateSettings { s ->
             val filtered = if (!googleEventId.isNullOrBlank()) {
@@ -283,7 +284,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             day = dt.dayOfMonth,
             month = dt.monthValue,
             year = dt.year,
-            isYearlyRecurring = false,
+            recurrence = "NONE",
             isAllDay = item.isAllDay,
             hour = if (item.isAllDay) 9 else dt.hour,
             minute = if (item.isAllDay) 0 else dt.minute,
@@ -300,7 +301,7 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         day: Int,
         month: Int,
         year: Int,
-        isYearlyRecurring: Boolean,
+        recurrence: String,
         isAllDay: Boolean,
         hour: Int,
         minute: Int,
@@ -316,7 +317,8 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
                         day = day.coerceIn(1, 31),
                         month = month.coerceIn(1, 12),
                         year = year.coerceIn(1900, 2100),
-                        isYearlyRecurring = isYearlyRecurring,
+                        isYearlyRecurring = recurrence == "YEARLY",
+                        recurrence = recurrence,
                         isAllDay = isAllDay,
                         hour = hour.coerceIn(0, 23),
                         minute = minute.coerceIn(0, 59),

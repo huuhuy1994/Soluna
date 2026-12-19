@@ -78,8 +78,8 @@ fun LunarCalendarScreen(
     onAddEvent: (String, Int, Int, Int, String) -> Unit,
     onEditEvent: (String, String, Int, Int, Int, String) -> Unit,
     onDeleteEvent: (String) -> Unit,
-    onAddSolarEvent: (String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
-    onEditSolarEvent: (String, String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    onAddSolarEvent: (String, Int, Int, Int, String, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onEditSolarEvent: (String, String, Int, Int, Int, String, Boolean, Int, Int, Int, String) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onDeleteSolarEvent: (String) -> Unit = {}
 ) {
     val today = remember { LocalDate.now() }
@@ -701,7 +701,7 @@ fun LunarCalendarScreen(
             existingSolarEvents = solarEvents,
             onToggleShow = onToggleShowSolarHolidays,
             onAddHoliday = { preset ->
-                onAddSolarEvent(preset.title, preset.day, preset.month, today.year, true, true, 9, 0, 3, "Ngày lễ Dương lịch Việt Nam")
+                onAddSolarEvent(preset.title, preset.day, preset.month, today.year, "YEARLY", true, 9, 0, 3, "Ngày lễ Dương lịch Việt Nam")
             },
             onDismiss = { showSolarHolidaySheet = false }
         )
@@ -794,7 +794,7 @@ private fun UnifiedEventDialog(
     prefillNote: String,
     onDismiss: () -> Unit,
     onSaveLunar: (String, Int, Int, Int, String) -> Unit,
-    onSaveSolar: (String, Int, Int, Int, Boolean, Boolean, Int, Int, Int, String) -> Unit
+    onSaveSolar: (String, Int, Int, Int, String, Boolean, Int, Int, Int, String) -> Unit
 ) {
     val context = LocalContext.current
     val isEditing = editingLunar != null || editingSolar != null
@@ -820,8 +820,8 @@ private fun UnifiedEventDialog(
     var yearText by remember {
         mutableStateOf((editingSolar?.year ?: prefillYear).toString())
     }
-    var isYearlyRecurring by remember {
-        mutableStateOf(editingSolar?.isYearlyRecurring ?: true)
+    var recurrence by remember {
+        mutableStateOf(editingSolar?.effectiveRecurrence() ?: "YEARLY")
     }
     var isAllDay by remember {
         mutableStateOf(editingSolar?.isAllDay ?: true)
@@ -889,20 +889,20 @@ private fun UnifiedEventDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = dayText, onValueChange = { dayText = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
                         OutlinedTextField(value = monthText, onValueChange = { monthText = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") }, modifier = Modifier.weight(1f), singleLine = true, colors = solunaGlassTextFieldColors())
-                        if (!isYearlyRecurring) {
+                        if (recurrence == "NONE") {
                             OutlinedTextField(value = yearText, onValueChange = { yearText = it.filter(Char::isDigit).take(4) }, label = { Text("Năm") }, modifier = Modifier.weight(1.3f), singleLine = true, colors = solunaGlassTextFieldColors())
                         }
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(true to "Lặp hàng năm", false to "Một lần").forEach { (rec, lbl) ->
-                            val sel = isYearlyRecurring == rec
+                        listOf("MONTHLY" to "Hàng tháng", "YEARLY" to "Hàng năm", "NONE" to "Một lần").forEach { (rec, lbl) ->
+                            val sel = recurrence == rec
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(99.dp))
                                     .background(if (sel) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.10f))
-                                    .clickable { isYearlyRecurring = rec }
+                                    .clickable { recurrence = rec }
                                     .padding(vertical = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -964,7 +964,7 @@ private fun UnifiedEventDialog(
                 val y = yearText.toIntOrNull() ?: LocalDate.now().year
                 val rem = remindText.toIntOrNull() ?: 3
                 if (isSolar) {
-                    onSaveSolar(title, d, m, y, isYearlyRecurring, isAllDay, hour, minute, rem, note)
+                    onSaveSolar(title, d, m, y, recurrence, isAllDay, hour, minute, rem, note)
                 } else {
                     onSaveLunar(title, d, m, rem, note)
                 }

@@ -51,18 +51,21 @@ data class SolarEvent(
     val minute: Int = 0,
     val remindDaysBefore: Int = 3,
     val note: String = "",
-    val googleEventId: String? = null
+    val googleEventId: String? = null,
+    // "MONTHLY" | "YEARLY" | "NONE"; null = dữ liệu cũ, suy từ isYearlyRecurring
+    val recurrence: String? = null
 ) {
+    fun effectiveRecurrence(): String = recurrence ?: if (isYearlyRecurring) "YEARLY" else "NONE"
     fun timeLabel(): String = if (isAllDay) {
         "Cả ngày"
     } else {
         "%02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
     }
 
-    fun dateShortLabel(): String = if (isYearlyRecurring) {
-        "$day/$month (Hàng năm)"
-    } else {
-        "$day/$month/$year"
+    fun dateShortLabel(): String = when (effectiveRecurrence()) {
+        "MONTHLY" -> "Ngày $day hàng tháng"
+        "YEARLY" -> "$day/$month (Hàng năm)"
+        else -> "$day/$month/$year"
     }
 }
 
