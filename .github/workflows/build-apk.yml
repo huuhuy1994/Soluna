@@ -8,8 +8,15 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SOLUNA_KEYSTORE_BASE64: ${{ secrets.SOLUNA_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      # Tải mã lên bằng trang web GitHub thì tệp cũ không tự mất, và chúng làm hỏng bản dựng 2.0
+      - name: Dọn tệp giao diện còn sót của bản 1.x
+        run: |
+          cd app/src/main/java/com/soluna/weather/ui/components
+          rm -f GlassShimmer.kt HapticSplineChart.kt LiquidGlassCard.kt LiveAtmosphericCanvas.kt SunMoonArcCard.kt
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -17,9 +24,49 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build Debug APK
-        run: gradle assembleDebug
+
+      # Mỗi máy ảo của GitHub tự sinh khoá debug khác nhau, nên APK lần sau không cài đè lên lần trước được.
+      # Giữ lại một khoá dùng chung giữa các lần build.
+      - name: Lấy lại khoá ký của lần trước
+        id: signing
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soluna-signing-key-v1
+      - name: Tạo khoá ký nếu chưa có
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10950 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Lưu khoá ký cho lần sau
+        if: ${{ steps.signing.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soluna-signing-key-v1
+      - name: Dùng khoá riêng nếu đã khai báo trong Secrets
+        if: ${{ env.SOLUNA_KEYSTORE_BASE64 != '' }}
+        env:
+          STORE_PASSWORD: ${{ secrets.SOLUNA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SOLUNA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SOLUNA_KEY_PASSWORD }}
+        run: |
+          echo "$SOLUNA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/soluna.jks"
+          {
+            echo "SOLUNA_KEYSTORE_FILE=$RUNNER_TEMP/soluna.jks"
+            echo "SOLUNA_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "SOLUNA_KEY_ALIAS=$KEY_ALIAS"
+            echo "SOLUNA_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Soluna-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: Soluna-APK
+          path: app/build/outputs/apk/release/*.apk
+      - name: Kiểm thử lịch Âm và xử lý thời tiết
+        run: gradle testReleaseUnitTest
