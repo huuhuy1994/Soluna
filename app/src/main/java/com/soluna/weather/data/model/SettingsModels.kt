@@ -13,7 +13,17 @@ enum class GlassSurfaceMode(val id: String, val label: String) {
     ATMOSPHERIC("atmospheric", "Khí quyển"),
     FROSTED_LIGHT("frosted_light", "Kính sáng"),
     CRYSTAL("crystal", "Kính trong"),
-    PURE_FLOATING("pure_floating", "Không nền 0%")
+    /** Có từ bản 1.x. Từ 2.1 "Kính trong" đã trong hẳn nên hai kiểu là một; giữ lại để đọc được cài đặt cũ. */
+    PURE_FLOATING("pure_floating", "Kính trong");
+
+    /** Không có lớp nền nào, nhìn thẳng xuống hình nền. */
+    val isClear: Boolean get() = this == CRYSTAL || this == PURE_FLOATING
+}
+
+enum class WidgetInk(val id: String, val label: String) {
+    AUTO("auto", "Tự động"),
+    WHITE("white", "Trắng"),
+    BLACK("black", "Đen")
 }
 
 enum class GlassTintTone(val id: String, val label: String) {
@@ -66,8 +76,14 @@ data class WidgetStyleConfig(
     val clockGroupScale: Float? = null,
     val weatherGroupScale: Float? = null,
     val metaGroupScale: Float? = null,
-    val forecastGroupScale: Float? = null
+    val forecastGroupScale: Float? = null,
+    /** Lớp phủ thêm cho kính trong. Mặc định 0: trong hẳn. */
+    val crystalTint: Float? = null,
+    /** Màu chữ khi dùng kính trong, vì chữ nằm thẳng trên hình nền. */
+    val clearInk: WidgetInk? = null
 ) {
+    fun safeCrystalTint(): Float = (crystalTint ?: 0f).coerceIn(0f, 0.6f)
+    fun safeClearInk(): WidgetInk = clearInk ?: WidgetInk.AUTO
     fun safeOpacity(): Float = if (glassOpacity <= 0.05f) 0.74f else glassOpacity.coerceIn(0.28f, 0.96f)
     fun safeCornerDp(): Int = if (cornerRadiusDp <= 0) 28 else cornerRadiusDp.coerceIn(14, 34)
     fun safeBaseScale(): Float = if (fontScale <= 0.1f) 1.0f else fontScale.coerceIn(0.85f, 1.15f)

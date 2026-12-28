@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
+import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.SolunaBackupPayload
 import com.soluna.weather.data.model.SolunaSettings
@@ -55,6 +56,7 @@ class SolunaStorage(context: Context) {
         return runCatching { gson.fromJson<List<GoogleUpcomingCalendarItem>>(raw, type) }
             .getOrNull()
             .orEmpty()
+            .let(GoogleCalendarSyncManager::tidy)
     }
 
     fun getMonthWidgetOffset(): Int = prefs.getInt(KEY_MONTH_OFFSET, 0)

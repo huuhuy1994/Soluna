@@ -24,6 +24,8 @@ import com.soluna.weather.data.model.LunarEvent
 import com.soluna.weather.data.model.SolarEvent
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ConfirmDialog
+import com.soluna.weather.ui.components.FirstDay
+import com.soluna.weather.ui.components.LastDay
 import com.soluna.weather.ui.components.GlassIconButton
 import com.soluna.weather.ui.components.SegmentedPicker
 import com.soluna.weather.ui.icons.SolunaIcons
@@ -42,7 +44,8 @@ class CalendarActions(
     val onDeleteLunar: (String) -> Unit,
     val onAddSolar: (String, Int, Int, Int, String, Boolean, Int, Int, Int, String) -> Unit,
     val onEditSolar: (String, String, Int, Int, Int, String, Boolean, Int, Int, Int, String) -> Unit,
-    val onDeleteSolar: (String) -> Unit
+    val onDeleteSolar: (String) -> Unit,
+    val onRemoveLunarLabels: () -> Unit
 )
 
 /** Sự kiện đang được thêm hoặc sửa. */
@@ -75,9 +78,10 @@ fun LunarCalendarScreen(
     var deleting by remember { mutableStateOf<EventDraft?>(null) }
     var showConverter by rememberSaveable { mutableStateOf(false) }
     var showHolidays by rememberSaveable { mutableStateOf(false) }
+    var confirmLabels by rememberSaveable { mutableStateOf(false) }
 
     fun select(date: LocalDate) {
-        val safe = date.coerceIn(LocalDate.of(1900, 1, 31), LocalDate.of(2100, 12, 31))
+        val safe = date.coerceIn(FirstDay, LastDay)
         selectedEpoch = safe.toEpochDay()
         monthIndex = safe.year * 12 + safe.monthValue - 1
     }
@@ -154,7 +158,8 @@ fun LunarCalendarScreen(
                         settings = settings, today = today,
                         onEdit = { draft = it },
                         onDelete = { deleting = it },
-                        onAdd = { draft = EventDraft.New(today) }
+                        onAdd = { draft = EventDraft.New(today) },
+                        onRemoveLabels = { confirmLabels = true }
                     )
                 }
                 item(key = "google") {
@@ -225,6 +230,16 @@ fun LunarCalendarScreen(
                 deleting = null
             },
             onDismiss = { deleting = null }
+        )
+    }
+
+    if (confirmLabels) {
+        ConfirmDialog(
+            title = "Xoá các mục chỉ ghi ngày Âm?",
+            message = "Chỉ xoá trong Soluna. Lịch trên Google của bạn vẫn giữ nguyên.",
+            confirmLabel = "Xoá",
+            onConfirm = { confirmLabels = false; actions.onRemoveLunarLabels() },
+            onDismiss = { confirmLabels = false }
         )
     }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "com.soluna.weather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -64,6 +64,11 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = false
+    }
+
+    testOptions {
+        // Kiểm thử phần tính toán nằm chung lớp với bộ nhớ đệm ảnh của Android
+        unitTests.isReturnDefaultValues = true
     }
 
     packaging {

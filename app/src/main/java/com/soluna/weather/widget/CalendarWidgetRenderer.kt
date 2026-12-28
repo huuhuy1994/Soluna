@@ -17,11 +17,11 @@ import com.soluna.weather.MainActivity
 import com.soluna.weather.R
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.local.SolunaStorage
-import com.soluna.weather.data.model.GlassSurfaceMode
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.util.WallpaperGlassHelper
 import java.time.LocalDate
 import java.time.YearMonth
@@ -135,24 +135,23 @@ object CalendarWidgetRenderer {
         providerClass: Class<*>,
         actualSizePx: Pair<Int, Int>? = null
     ): RemoteViews {
-        val layoutId = when (size) {
-            CalendarWidgetSize.LUNAR_2X2 -> R.layout.widget_soluna_lunar_2x2
-            CalendarWidgetSize.LUNAR_4X2 -> R.layout.widget_soluna_lunar_4x2
-            CalendarWidgetSize.MONTH_4X3 -> R.layout.widget_soluna_month_4x3
-            CalendarWidgetSize.MONTH_5X3 -> R.layout.widget_soluna_month_5x3
-        }
-        val rv = RemoteViews(context.packageName, layoutId)
-        val storage = SolunaStorage(context)
         val style = settings.safeWidgetStyle()
         val code = snapshot?.weatherCode ?: 3
         val isDay = snapshot?.isDay ?: true
-        val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
-        val isLight = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
-        val isPureFloating = effectiveMode == GlassSurfaceMode.PURE_FLOATING
-
-        val primaryInk = if (isLight) Color.parseColor("#111827") else Color.WHITE
-        val secondaryInk = if (isLight) Color.parseColor("#374151") else Color.parseColor("#E6F0F8FF")
-        val mutedInk = if (isLight) Color.parseColor("#6B7280") else Color.parseColor("#A6FFFFFF")
+        val look = WidgetLook.of(context, style, isDay)
+        val layoutId = when (size) {
+            CalendarWidgetSize.LUNAR_2X2 -> if (look.darkInk) R.layout.widget_soluna_lunar_2x2_light else R.layout.widget_soluna_lunar_2x2
+            CalendarWidgetSize.LUNAR_4X2 -> if (look.darkInk) R.layout.widget_soluna_lunar_4x2_light else R.layout.widget_soluna_lunar_4x2
+            CalendarWidgetSize.MONTH_4X3 -> if (look.darkInk) R.layout.widget_soluna_month_4x3_light else R.layout.widget_soluna_month_4x3
+            CalendarWidgetSize.MONTH_5X3 -> if (look.darkInk) R.layout.widget_soluna_month_5x3_light else R.layout.widget_soluna_month_5x3
+        }
+        val rv = RemoteViews(context.packageName, layoutId)
+        val storage = SolunaStorage(context)
+        val isLight = look.darkInk
+        val isPureFloating = look.isClear
+        val primaryInk = look.primary
+        val secondaryInk = look.secondary
+        val mutedInk = look.muted
         val goldInk = if (isLight) Color.parseColor("#B45309") else Color.parseColor("#FFD86B")
         val googleBlueInk = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#53CCF8")
 
@@ -163,7 +162,7 @@ object CalendarWidgetRenderer {
             CalendarWidgetSize.MONTH_5X3 -> 920 to 560
         }
         val glassBmp = WallpaperGlassHelper.renderLiquidGlassBitmap(
-            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, false
+            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, false, look.darkInk
         )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
@@ -189,7 +188,7 @@ object CalendarWidgetRenderer {
         val today = LocalDate.now()
         val lunarToday = LunarCalendarEngine.convertSolarToLunar(today)
         val lunarEvents = settings.safeLunarEvents()
-        val solarEvents = settings.safeSolarEvents()
+        val solarEvents = settings.shownSolarEvents()
         val upcomingLunar = LunarCalendarEngine.findUpcomingLunarEvents(today, lunarEvents, 60).firstOrNull()
         val upcomingSolar = LunarCalendarEngine.findUpcomingSolarEvents(today, solarEvents, 60).firstOrNull()
         val cachedGoogle = if (settings.googleCalendarSyncEnabled && settings.googleCalendarPullEvents) {
@@ -251,6 +250,8 @@ object CalendarWidgetRenderer {
                     else -> R.drawable.bg_commute_pill
                 }
                 rv.setInt(R.id.tv_lunar_event_pill, "setBackgroundResource", pillBg)
+                if (size == CalendarWidgetSize.LUNAR_2X2) look.setPillPadding(context, rv, R.id.tv_lunar_event_pill, 7f, 2.5f)
+                else look.setPillPadding(context, rv, R.id.tv_lunar_event_pill, 10f, 4.5f)
                 rv.setTextViewText(R.id.tv_lunar_event_pill, summarySpannable)
                 rv.setTextColor(R.id.tv_lunar_event_pill, primaryInk)
             }
@@ -378,6 +379,7 @@ object CalendarWidgetRenderer {
                         else -> R.drawable.bg_commute_pill
                     }
                     rv.setInt(R.id.tv_month_summary, "setBackgroundResource", sumBg)
+                    look.setPillPadding(context, rv, R.id.tv_month_summary, 9f, 3.5f)
                     rv.setTextViewText(R.id.tv_month_summary, summarySpannable)
                     rv.setTextColor(R.id.tv_month_summary, primaryInk)
                     rv.setOnClickPendingIntent(R.id.tv_month_summary, openLunarPi)

@@ -56,6 +56,7 @@ import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ButtonTone
 import com.soluna.weather.ui.components.CardHeader
@@ -94,7 +95,8 @@ class WeatherActions(
     val onRemoveLocation: (Int) -> Unit,
     val onDetectGps: () -> Unit,
     val onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
-    val onOpenLunarTab: () -> Unit
+    val onOpenLunarTab: () -> Unit,
+    val onOpenRadar: () -> Unit
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,7 +181,8 @@ fun WeatherScreen(
                     item(key = "radar") {
                         RainRadarCard(
                             weather.location.latitude, weather.location.longitude,
-                            refreshKey = now.epochSecond / 600 // mỗi 10 phút khi đang mở app
+                            refreshKey = now.epochSecond / 600, // mỗi 10 phút khi đang mở app
+                            onOpen = actions.onOpenRadar
                         )
                     }
                     item(key = "metrics") { MetricGrid(weather, settings.windUnitMs) }
@@ -379,7 +382,7 @@ private fun GpsPrompt(onUse: () -> Unit, onDismiss: () -> Unit) {
 private fun NearestEventRow(settings: SolunaSettings, today: LocalDate, onOpen: () -> Unit) {
     val line = remember(settings.lunarEvents, settings.solarEvents, today) {
         val lunar = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 14).firstOrNull()
-        val solar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 14).firstOrNull()
+        val solar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.shownSolarEvents(), 14).firstOrNull()
         fun countdown(days: Int) = when (days) {
             0 -> "Hôm nay"
             1 -> "Ngày mai"

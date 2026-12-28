@@ -134,7 +134,7 @@ private fun AirTile(weather: WeatherSnapshot, modifier: Modifier) {
         value = air.aqiText(), valueSuffix = if (air.isAvailable()) label else null,
         note = when {
             !air.isAvailable() -> "Chưa lấy được số liệu"
-            else -> air.pm25Text()?.let { "PM2.5: $it" } ?: "Chỉ số AQI"
+            else -> air.pm25Text()?.let { "PM2.5 lúc này: $it" } ?: "Chỉ số AQI"
         }
     ) {
         ScaleGauge(

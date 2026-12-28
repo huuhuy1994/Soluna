@@ -13,10 +13,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -45,6 +48,7 @@ import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.ui.SolunaViewModel
 import com.soluna.weather.ui.components.FloatingGlassDock
+import com.soluna.weather.ui.components.RadarScreen
 import com.soluna.weather.ui.components.SkyCanvas
 import com.soluna.weather.ui.components.StatusBanner
 import com.soluna.weather.ui.components.rememberNow
@@ -132,6 +136,8 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
         }
     }
     LaunchedEffect(now) { viewModel.onMinuteTick() }
+
+    var showRadar by rememberSaveable { mutableStateOf(false) }
 
     // Nút Quay lại đưa về trang Thời tiết trước, rồi mới thoát
     BackHandler(enabled = activeTab != 0) { activeTab = 0 }
@@ -249,7 +255,8 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
                             onRemoveLocation = viewModel::removeLocation,
                             onDetectGps = ::askLocation,
                             onUpdateSettings = viewModel::updateSettings,
-                            onOpenLunarTab = { activeTab = 1 }
+                            onOpenLunarTab = { activeTab = 1 },
+                            onOpenRadar = { showRadar = true }
                         )
                     )
 
@@ -267,7 +274,8 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
                                 viewModel.addSolarEvent(title, day, month, year, recurrence, allDay, hour, minute, remind, note, null)
                             },
                             onEditSolar = viewModel::updateSolarEvent,
-                            onDeleteSolar = viewModel::deleteSolarEvent
+                            onDeleteSolar = viewModel::deleteSolarEvent,
+                            onRemoveLunarLabels = viewModel::removeLunarDateLabels
                         )
                     )
 
@@ -305,6 +313,23 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
             sky = sky,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
+        // Vẽ thẳng trong màn hình chính thay vì mở cửa sổ riêng: trên ColorOS cửa sổ riêng bị đẩy xuống và mất phần đáy
+        AnimatedVisibility(
+            visible = showRadar && weather != null,
+            enter = fadeIn(tween(200)) + scaleIn(tween(260), initialScale = 0.94f),
+            exit = fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 0.96f)
+        ) {
+            if (weather != null) {
+                BackHandler { showRadar = false }
+                RadarScreen(
+                    placeName = weather.location.name,
+                    latitude = weather.location.latitude,
+                    longitude = weather.location.longitude,
+                    refreshKey = now.epochSecond / 600,
+                    onClose = { showRadar = false }
+                )
+            }
+        }
         StatusBanner(
             message = state.statusMessage,
             onShown = viewModel::clearStatusMessage,

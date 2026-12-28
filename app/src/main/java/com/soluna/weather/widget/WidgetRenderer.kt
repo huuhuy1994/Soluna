@@ -19,12 +19,12 @@ import com.soluna.weather.MainActivity
 import com.soluna.weather.R
 import com.soluna.weather.data.model.ClockFontStyle
 import com.soluna.weather.data.model.CommuteAdvice
-import com.soluna.weather.data.model.GlassSurfaceMode
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.data.model.WidgetForecastMode
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.util.ClockAppHelper
 import com.soluna.weather.util.WallpaperGlassHelper
 import java.time.LocalDate
@@ -132,21 +132,24 @@ object WidgetRenderer {
         transientStatus: String? = null,
         actualSizePx: Pair<Int, Int>? = null
     ): RemoteViews {
+        val snapshot = rawSnapshot?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
+        val style = settings.safeWidgetStyle()
+        val code = snapshot?.weatherCode ?: 3
+        val isDay = snapshot?.isDay ?: true
+        val look = WidgetLook.of(context, style, isDay)
         val layoutId = when (size) {
-            WidgetSize.SIZE_5X3 -> R.layout.widget_soluna_5x3
-            WidgetSize.SIZE_4X3 -> R.layout.widget_soluna_4x3
-            WidgetSize.SIZE_4X2 -> R.layout.widget_soluna_4x2
-            WidgetSize.SIZE_2X2 -> R.layout.widget_soluna_2x2
-            WidgetSize.SIZE_2X1 -> R.layout.widget_soluna_2x1
+            WidgetSize.SIZE_5X3 -> if (look.darkInk) R.layout.widget_soluna_5x3_light else R.layout.widget_soluna_5x3
+            WidgetSize.SIZE_4X3 -> if (look.darkInk) R.layout.widget_soluna_4x3_light else R.layout.widget_soluna_4x3
+            WidgetSize.SIZE_4X2 -> if (look.darkInk) R.layout.widget_soluna_4x2_light else R.layout.widget_soluna_4x2
+            WidgetSize.SIZE_2X2 -> if (look.darkInk) R.layout.widget_soluna_2x2_light else R.layout.widget_soluna_2x2
+            WidgetSize.SIZE_2X1 -> if (look.darkInk) R.layout.widget_soluna_2x1_light else R.layout.widget_soluna_2x1
         }
         val rv = RemoteViews(context.packageName, layoutId)
-        val snapshot = rawSnapshot?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
         val today = LocalDate.now()
         val lunar = LunarCalendarEngine.convertSolarToLunar(today)
         val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 7).firstOrNull()
-        val upcomingSolarEv = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 7).firstOrNull()
+        val upcomingSolarEv = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.shownSolarEvents(), 7).firstOrNull()
 
-        val style = settings.safeWidgetStyle()
         val isMultiTier = size == WidgetSize.SIZE_5X3 || size == WidgetSize.SIZE_4X3
         val hasCommute = isMultiTier && settings.isCommuteEnabled() && style.showCommuteBanner && snapshot != null
         val hasForecast = isMultiTier && style.isForecastDockShown()
@@ -157,17 +160,13 @@ object WidgetRenderer {
         val mScale = balanced.metaScale
         val fScale = balanced.forecastScale
 
-        val code = snapshot?.weatherCode ?: 3
-        val isDay = snapshot?.isDay ?: true
-        val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
-        val isLightSurface = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
-        val isPureFloating = effectiveMode == GlassSurfaceMode.PURE_FLOATING
-
-        val primaryInk = if (isLightSurface) Color.parseColor("#111827") else Color.WHITE
-        val secondaryInk = if (isLightSurface) Color.parseColor("#374151") else Color.parseColor("#E6F2FAFF")
-        val mutedInk = if (isLightSurface) Color.parseColor("#6B7280") else Color.parseColor("#B3FFFFFF")
-        val rainBrightInk = if (isLightSurface) Color.parseColor("#0284C7") else Color.parseColor("#7DD3FC")
-        val rainDimInk = if (isLightSurface) Color.parseColor("#7A374151") else Color.parseColor("#75FFFFFF")
+        val isLightSurface = look.darkInk
+        val isPureFloating = look.isClear
+        val primaryInk = look.primary
+        val secondaryInk = look.secondary
+        val mutedInk = look.muted
+        val rainBrightInk = look.rain
+        val rainDimInk = look.rainDim
 
         val (bgW, bgH, isCapsule) = when (size) {
             WidgetSize.SIZE_5X3 -> Triple(920, 540, false)
@@ -177,7 +176,7 @@ object WidgetRenderer {
             WidgetSize.SIZE_2X1 -> Triple(480, 150, true)
         }
         val glassBmp = WallpaperGlassHelper.renderLiquidGlassBitmap(
-            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, isCapsule
+            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, isCapsule, look.darkInk
         )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
@@ -218,12 +217,11 @@ object WidgetRenderer {
         val tempText = snapshot?.let { "${it.currentTemp.roundToInt()}°" } ?: "--°"
         val locName = snapshot?.location?.name ?: settings.currentLocation().name
         val desc = if (snapshot != null) WeatherAnalyzer.weatherCodeToDescription(code, isDay) else "Chưa có dữ liệu"
-        val iconRes = WeatherAnalyzer.weatherCodeToDrawable(code, isDay)
+        val iconRes = WeatherAnalyzer.weatherCodeToDrawable(code, isDay, look.darkInk)
         // Không có số liệu thì để trống, không điền một con số AQI bịa
         val hasAqi = snapshot?.airQuality?.isAvailable() == true
         val aqiVal = snapshot?.airQuality?.usAqi ?: -1
-        val (_, aqiColorLong) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
-        val aqiColorInt = aqiColorLong.toInt()
+        val aqiColorInt = look.aqi(aqiVal)
 
         val pickSolarBadge = upcomingSolarEv != null &&
             upcomingSolarEv.daysRemaining <= upcomingSolarEv.event.remindDaysBefore &&
@@ -375,6 +373,9 @@ object WidgetRenderer {
                         }
                         rv.setInt(R.id.tv_commute_morning, "setBackgroundResource", pillBg)
                         rv.setInt(R.id.tv_commute_evening, "setBackgroundResource", pillBg)
+                        val pillSide = if (size == WidgetSize.SIZE_5X3) 9f else 8f
+                        look.setPillPadding(context, rv, R.id.tv_commute_morning, pillSide, 4.5f)
+                        look.setPillPadding(context, rv, R.id.tv_commute_evening, pillSide, 4.5f)
                         rv.setTextColor(R.id.tv_commute_morning, primaryInk)
                         rv.setTextColor(R.id.tv_commute_evening, primaryInk)
                         rv.setTextViewTextSize(R.id.tv_commute_morning, TypedValue.COMPLEX_UNIT_SP, 11f * mScale)
@@ -448,7 +449,7 @@ object WidgetRenderer {
                                     val shortHour = item.hourLabel.substringBefore(":") + "h"
                                     rv.setTextViewText(tId, if (idx == 0) "Hiện tại" else shortHour)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
-                                    rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay))
+                                    rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay, look.darkInk))
                                     setViewSizeDp(rv, iId, slotIconDp, slotIconDp)
                                     rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
                                     rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 15.0f * fScale)
@@ -467,7 +468,7 @@ object WidgetRenderer {
                                     val shortDay = if (idx == 0) "H.nay" else d.dayLabel.replace("Th ", "T")
                                     rv.setTextViewText(tId, shortDay)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
-                                    rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true))
+                                    rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true, look.darkInk))
                                     setViewSizeDp(rv, iId, slotIconDp, slotIconDp)
                                     rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
                                     rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 14.2f * fScale)
@@ -506,7 +507,7 @@ object WidgetRenderer {
                 rv.setTextColor(R.id.tv_lunar_badge, primaryInk)
                 rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 12f * mScale)
                 rv.setTextViewText(R.id.tv_aqi_badge, if (hasAqi && style.showAqiBadge) "● AQI $aqiVal" else locName)
-                rv.setTextColor(R.id.tv_aqi_badge, if (aqiVal > 50 && !isLightSurface) aqiColorInt else secondaryInk)
+                rv.setTextColor(R.id.tv_aqi_badge, if (aqiVal > 50 && (!isLightSurface || look.isClear)) aqiColorInt else secondaryInk)
                 rv.setTextViewTextSize(R.id.tv_aqi_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
             }
         }

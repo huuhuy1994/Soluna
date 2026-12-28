@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="44dp" android:height="44dp" android:viewportWidth="44" android:viewportHeight="44">
+    <!-- 3D Amber Sun behind Glass Cloud -->
+    <path android:pathData="M18,18 m-9.5,0 a9.5,9.5 0 1,0 19,0 a9.5,9.5 0 1,0 -19,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:centerX="15" android:centerY="14" android:gradientRadius="13" android:type="radial">
+                <item android:color="#FFFFED60" android:offset="0.0" />
+                <item android:color="#FFFFB408" android:offset="0.62" />
+                <item android:color="#FFEE8528" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Frosted Liquid Glass Cloud -->
+    <path
+        android:pathData="M11.5,34.5 L31.5,34.5 C35.6,34.5 39,31.2 39,27.1 C39,23.3 36.2,20.2 32.5,19.7 C31.4,15.3 27.4,12 22.6,12 C18.1,12 14.4,15.0 13.1,19.1 C9.2,19.6 6,23.0 6,27.0 C6,31.2 8.5,34.5 11.5,34.5 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF90A4C3">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="22" android:startY="12" android:endX="22" android:endY="35" android:type="linear">
+                <item android:color="#FF90A4C3" android:offset="0.0" />
+                <item android:color="#FF7F97BA" android:offset="0.6" />
+                <item android:color="#CF5E7CA8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

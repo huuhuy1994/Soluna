@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.domain.LunarCalendarEngine
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ChoiceChip
 import com.soluna.weather.ui.components.GlassCard
@@ -86,7 +87,7 @@ internal fun MonthGridCard(
                 isHoliday = settings.isSolarHolidaysShown() && LunarCalendarEngine.getVietnameseSolarHoliday(date) != null,
                 hasLunarEvent = settings.safeLunarEvents().any { LunarCalendarEngine.matchesLunarEvent(lunar, it) },
                 hasSolarEvent = date in googleDays ||
-                    settings.safeSolarEvents().any { LunarCalendarEngine.matchesSolarEventOnDate(date, it) }
+                    settings.shownSolarEvents().any { LunarCalendarEngine.matchesSolarEventOnDate(date, it) }
             )
         }
     }

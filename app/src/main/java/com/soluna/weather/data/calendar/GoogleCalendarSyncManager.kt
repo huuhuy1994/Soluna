@@ -10,6 +10,7 @@ import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.soluna.weather.data.model.LunarEvent
 import com.soluna.weather.data.model.SolarEvent
+import com.soluna.weather.domain.EventTidy
 import com.soluna.weather.domain.LunarCalendarEngine
 import java.time.Instant
 import java.time.LocalDate
@@ -305,7 +306,7 @@ object GoogleCalendarSyncManager {
 
         val existingMap = queryTaggedEvents(context, calendarId, SOLAR_TAG)
         // Only push events that were created in Soluna (not pulled from Google)
-        val ownedSolarEvents = solarEvents.filter { it.googleEventId.isNullOrBlank() }
+        val ownedSolarEvents = solarEvents.filter { it.googleEventId.isNullOrBlank() && !EventTidy.isLunarDateLabel(it) }
         val activeIds = ownedSolarEvents.map { it.id }.toSet()
 
         for ((evId, rowId) in existingMap) {
@@ -573,8 +574,13 @@ object GoogleCalendarSyncManager {
                 }
             }
         }
-        return list
+        return tidy(list)
     }
+
+    /** Bỏ mục trùng và mục chỉ ghi ngày Âm; để lại thì chúng chiếm hết chỗ của lịch hẹn thật. */
+    fun tidy(items: List<GoogleUpcomingCalendarItem>): List<GoogleUpcomingCalendarItem> =
+        items.distinctBy { Triple(it.title.trim().lowercase(), it.startMillis, it.isAllDay) }
+            .filterNot { EventTidy.isLunarDateLabel(it.title, toLocalDate(it)) }
 
     fun toLocalDate(item: GoogleUpcomingCalendarItem): LocalDate {
         val zone = if (item.isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()

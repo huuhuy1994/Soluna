@@ -29,7 +29,9 @@ import com.soluna.weather.data.calendar.GoogleUpcomingCalendarItem
 import com.soluna.weather.data.model.SolarEvent
 import com.soluna.weather.data.model.SolarHolidayPreset
 import com.soluna.weather.data.model.SolunaSettings
+import com.soluna.weather.domain.EventTidy
 import com.soluna.weather.domain.LunarCalendarEngine
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ActionRow
 import com.soluna.weather.ui.components.ButtonTone
@@ -80,8 +82,10 @@ internal fun UpcomingEventsCard(
     today: LocalDate,
     onEdit: (EventDraft) -> Unit,
     onDelete: (EventDraft) -> Unit,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onRemoveLabels: () -> Unit
 ) {
+    val labels = remember(settings.solarEvents) { settings.safeSolarEvents().filter(EventTidy::isLunarDateLabel) }
     // Gộp cả hai loại lịch và xếp theo ngày gần nhất, thay vì tách hai danh sách theo thứ tự thêm vào
     val rows = remember(settings.lunarEvents, settings.solarEvents, today) {
         val lunar = settings.safeLunarEvents().map { ev ->
@@ -93,7 +97,7 @@ internal fun UpcomingEventsCard(
                 isLunar = true, draft = EventDraft.EditLunar(ev)
             )
         }
-        val solar = settings.safeSolarEvents().map { ev ->
+        val solar = settings.shownSolarEvents().map { ev ->
             val next = LunarCalendarEngine.nextOccurrenceForSolarEvent(today, ev)
             UpcomingRow(
                 days = next?.let { ChronoUnit.DAYS.between(today, it).toInt() },
@@ -142,6 +146,20 @@ internal fun UpcomingEventsCard(
                 IconButton(onClick = { onDelete(row.draft) }) {
                     Icon(SolunaIcons.Delete, contentDescription = "Xoá ${row.title}", tint = SolunaColors.TextFaint, modifier = Modifier.size(20.dp))
                 }
+            }
+        }
+        if (labels.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().insetGlass().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)
+            ) {
+                Text(
+                    "Đang ẩn ${labels.size} mục chỉ ghi ngày Âm, ví dụ \"${labels.first().title}\". Soluna đã tự hiện ngày Âm ở mọi nơi.",
+                    style = SolunaType.Label, color = SolunaColors.TextSoft
+                )
+                Text(
+                    "Xoá các mục này", style = SolunaType.BodyStrong, color = SolunaColors.Solar,
+                    modifier = Modifier.clickable(onClick = onRemoveLabels).padding(vertical = 10.dp)
+                )
             }
         }
         SolunaButton("Thêm sự kiện", onAdd, tone = ButtonTone.GLASS, icon = SolunaIcons.Add, modifier = Modifier.fillMaxWidth())

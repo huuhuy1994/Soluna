@@ -1,0 +1,9 @@
+Bản đồ nền (app/src/main/res/raw/basemap.bin) được dựng từ:
+
+- Natural Earth 10m và 50m (đất liền, đảo, hồ, sông, biên giới, địa giới tỉnh, đường bộ, địa danh).
+  Miền công cộng. https://www.naturalearthdata.com
+  Địa giới 63 tỉnh, thành của Việt Nam trong bộ dữ liệu được gộp lại thành 34 đơn vị theo Nghị quyết 202/2025/QH15.
+
+- GeoNames (tên và toạ độ thị xã, thị trấn của Việt Nam), lấy qua gói npm "all-the-cities" (MIT).
+  Giấy phép Creative Commons Attribution 4.0. https://www.geonames.org
+  Đã sửa một số tên viết không dấu hoặc sai chính tả.

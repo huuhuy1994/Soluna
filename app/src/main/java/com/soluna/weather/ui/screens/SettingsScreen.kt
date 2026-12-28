@@ -472,7 +472,7 @@ private fun AboutCard() {
     GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         CardHeader("Soluna $version", icon = SolunaIcons.Info)
         Text(
-            "Thời tiết: Open-Meteo (CC BY 4.0), WAQI. Radar: RainViewer. Bản đồ: OpenStreetMap, CARTO. " +
+            "Thời tiết: Open-Meteo (CC BY 4.0), WAQI. Radar: RainViewer. Bản đồ: Natural Earth, GeoNames (CC BY 4.0). " +
                 "Phông chữ Be Vietnam Pro (OFL). Biểu tượng Material Icons (Apache 2.0). " +
                 "Âm lịch tính ngay trên máy theo múi giờ Việt Nam, không cần mạng.",
             style = SolunaType.Label, color = SolunaColors.TextSoft

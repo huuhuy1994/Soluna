@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
  * (widget, receiver, worker...) tự tạo client riêng, kéo theo nhóm luồng và kết nối riêng.
  */
 object HttpClient {
-    const val USER_AGENT = "SolunaWeatherAndroid/2.0"
+    const val USER_AGENT = "SolunaWeatherAndroid/2.1"
 
     val shared: OkHttpClient by lazy {
         OkHttpClient.Builder()

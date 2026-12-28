@@ -1,18 +1,9 @@
 package com.soluna.weather.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,10 +43,12 @@ import com.soluna.weather.data.model.LunarDate
 import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.CardHeader
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.MoonDisc
+import com.soluna.weather.ui.components.PageTurner
 import com.soluna.weather.ui.components.insetGlass
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SolunaColors
@@ -66,13 +56,13 @@ import com.soluna.weather.ui.theme.SolunaType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.abs
 
-private val SheetShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
+private val SheetCorner = 26.dp
+private val SheetShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = SheetCorner, bottomEnd = SheetCorner)
 
 /**
- * Tờ lịch bloc treo tường: số ngày Dương lớn ở giữa, Chủ Nhật và ngày lễ in đỏ,
- * phần Âm lịch và Can Chi ở dưới. Vuốt ngang hoặc bấm mũi tên để lật ngày.
+ * Tờ lịch bloc treo tường: gáy đỏ đứng yên, từng tờ giấy bên dưới lật và xé đi theo ngón tay.
+ * Số ngày Dương lớn ở giữa, Chủ Nhật và ngày lễ in đỏ, phần Âm lịch và Can Chi ở dưới.
  */
 @Composable
 internal fun BlocCalendarSheet(
@@ -81,26 +71,8 @@ internal fun BlocCalendarSheet(
     settings: SolunaSettings,
     onChange: (LocalDate) -> Unit
 ) {
-    val current by rememberUpdatedState(date)
-    val change by rememberUpdatedState(onChange)
-
     Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    var total = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = {
-                            if (abs(total) > 56.dp.toPx()) change(current.plusDays(if (total < 0) 1 else -1))
-                        }
-                    ) { pointer, amount ->
-                        pointer.consume()
-                        total += amount
-                    }
-                }
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             // Mép các tờ còn lại bên dưới
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(60.dp).align(Alignment.BottomCenter)
@@ -110,23 +82,18 @@ internal fun BlocCalendarSheet(
                 Modifier.fillMaxWidth().padding(horizontal = 7.dp).padding(bottom = 6.dp).height(60.dp).align(Alignment.BottomCenter)
                     .clip(SheetShape).background(SolunaColors.PaperEdge)
             )
-            AnimatedContent(
-                targetState = date,
-                transitionSpec = {
-                    if (targetState > initialState) {
-                        // Xé tờ cũ lên trên, lộ tờ mới ở dưới
-                        (fadeIn(tween(200)) + scaleIn(tween(260), initialScale = 0.97f))
-                            .togetherWith(slideOutVertically(tween(300)) { -it / 2 } + fadeOut(tween(260)))
-                            .apply { targetContentZIndex = -1f }
-                    } else {
-                        (slideInVertically(tween(300)) { -it / 2 } + fadeIn(tween(200)))
-                            .togetherWith(fadeOut(tween(260)))
-                            .apply { targetContentZIndex = 1f }
-                    }
-                },
-                label = "bloc",
-                modifier = Modifier.padding(bottom = 12.dp)
-            ) { shown -> BlocPage(shown, today, settings) }
+            // Bóng của cả tập lịch; từng tờ giấy tự vẽ lấy hình của mình ở trên
+            Box(
+                Modifier.matchParentSize().padding(bottom = 12.dp)
+                    .shadow(16.dp, SheetShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .background(SolunaColors.PaperEdge)
+            )
+            Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                BindingStrip(date, today)
+                PageTurner(date = date, onDateChange = onChange, corner = SheetCorner, modifier = Modifier.fillMaxWidth()) { shown ->
+                    BlocPage(shown, settings)
+                }
+            }
         }
 
         Row(
@@ -146,7 +113,7 @@ internal fun BlocCalendarSheet(
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 )
             } else {
-                Text("Vuốt ngang để lật ngày", style = SolunaType.Label, color = SolunaColors.TextFaint)
+                Text("Vuốt ngang để lật từng tờ", style = SolunaType.Label, color = SolunaColors.TextFaint)
             }
             IconButton(onClick = { onChange(date.plusDays(1)) }) {
                 Icon(SolunaIcons.ChevronRight, contentDescription = "Ngày sau")
@@ -156,7 +123,7 @@ internal fun BlocCalendarSheet(
 }
 
 @Composable
-private fun BlocPage(date: LocalDate, today: LocalDate, settings: SolunaSettings) {
+private fun BlocPage(date: LocalDate, settings: SolunaSettings) {
     val lunar = remember(date) { LunarCalendarEngine.convertSolarToLunar(date) }
     val holiday = lunar.holidayName
         ?: if (settings.isSolarHolidaysShown()) LunarCalendarEngine.getVietnameseSolarHoliday(date) else null
@@ -166,14 +133,10 @@ private fun BlocPage(date: LocalDate, today: LocalDate, settings: SolunaSettings
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(16.dp, SheetShape, ambientColor = Color.Black, spotColor = Color.Black)
-            .clip(SheetShape)
             .background(Brush.verticalGradient(listOf(Color(0xFFFFFDF8), SolunaColors.Paper)))
             .semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BindingStrip(date, today)
-
         val bigNumber = with(LocalDensity.current) {
             SolunaType.Hero.copy(
                 fontSize = 124.dp.toSp(), lineHeight = 128.dp.toSp(),
@@ -192,7 +155,9 @@ private fun BlocPage(date: LocalDate, today: LocalDate, settings: SolunaSettings
             style = SolunaType.Body,
             color = if (holiday != null) SolunaColors.PaperRed else SolunaColors.PaperSoft,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            // Mọi tờ phải cao bằng nhau thì lật mới không giật
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
         )
 
@@ -234,7 +199,10 @@ private fun BlocPage(date: LocalDate, today: LocalDate, settings: SolunaSettings
 /** Dải gáy màu đỏ với hai lỗ treo và đường răng cưa để xé. */
 @Composable
 private fun BindingStrip(date: LocalDate, today: LocalDate) {
-    Box(modifier = Modifier.fillMaxWidth().height(44.dp).background(SolunaColors.PaperRed)) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(44.dp)
+            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(SolunaColors.PaperRed)
+    ) {
         Canvas(Modifier.fillMaxWidth().height(44.dp)) {
             val y = 9.dp.toPx()
             listOf(0.36f, 0.64f).forEach { x ->
@@ -329,7 +297,7 @@ internal fun DayEventsCard(
             settings.safeLunarEvents().filter { LunarCalendarEngine.matchesLunarEvent(lunar, it) }.forEach {
                 add(DayEntry(it.title, it.note.ifBlank { "${it.lunarDay}/${it.lunarMonth} Âm lịch" }, SolunaColors.Lunar, EventDraft.EditLunar(it)))
             }
-            settings.safeSolarEvents().filter { LunarCalendarEngine.matchesSolarEventOnDate(date, it) }.forEach {
+            settings.shownSolarEvents().filter { LunarCalendarEngine.matchesSolarEventOnDate(date, it) }.forEach {
                 add(DayEntry(it.title, listOf(it.timeLabel(), it.note).filter(String::isNotBlank).joinToString(", "), SolunaColors.Solar, EventDraft.EditSolar(it)))
             }
             if (settings.googleCalendarSyncEnabled) {

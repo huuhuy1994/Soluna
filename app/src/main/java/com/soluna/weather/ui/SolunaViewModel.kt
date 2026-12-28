@@ -14,6 +14,8 @@ import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.data.model.WidgetStyleConfig
 import com.soluna.weather.data.repository.WeatherRepository
+import com.soluna.weather.domain.EventTidy
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.util.AppIconManager
 import com.soluna.weather.widget.WidgetRenderer
 import com.soluna.weather.worker.NotificationHelper
@@ -72,8 +74,25 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<SolunaUiState> = _uiState.asStateFlow()
 
+    /** Bản cũ cho lưu cùng một sự kiện nhiều lần; gộp lại những mục giống hệt nhau. */
+    private fun mergeDuplicateEvents() {
+        val removed = EventTidy.merge(repo.getSettings()).second
+        if (removed == 0) return
+        updateSettings { EventTidy.merge(it).first }
+        notify("Đã gộp $removed sự kiện bị trùng")
+    }
+
+    /** Xoá các mục chỉ ghi lại ngày Âm, khi người dùng đồng ý. */
+    fun removeLunarDateLabels() {
+        val before = repo.getSettings().safeSolarEvents().size
+        updateSettings { s -> s.copy(solarEvents = s.shownSolarEvents()) }
+        notify("Đã xoá ${before - repo.getSettings().safeSolarEvents().size} mục chỉ ghi ngày Âm")
+        autoSyncIfEnabled()
+    }
+
     /** Gọi mỗi khi app trở lại màn hình, kể cả lần mở đầu tiên. */
     fun onForeground() {
+        mergeDuplicateEvents()
         // Widget có thể đã đổi địa điểm hoặc cài đặt trong lúc app ở nền
         val settings = repo.getSettings()
         val cached = repo.getSmartCachedWeather(settings)
@@ -422,8 +441,9 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
         repo.storage.importBackupJson(json).onSuccess { restored ->
             WeatherSyncWorker.schedulePeriodic(getApplication(), restored.refreshIntervalMinutes)
             runCatching { AppIconManager.applyIconVariant(getApplication(), restored.safeIconVariant()) }
-            showLocation(restored)
-            notify("Đã khôi phục cài đặt và sự kiện")
+            val (clean, merged) = EventTidy.merge(restored)
+            showLocation(if (merged > 0) repo.updateSettings { EventTidy.merge(it).first } else clean)
+            notify(if (merged > 0) "Đã khôi phục và gộp $merged sự kiện bị trùng" else "Đã khôi phục cài đặt và sự kiện")
         }.onFailure {
             notify("Tệp này không phải bản sao lưu Soluna")
         }

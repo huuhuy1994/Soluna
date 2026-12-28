@@ -61,6 +61,23 @@ object WeatherAnalyzer {
         else -> R.drawable.ic_weather_cloudy
     }
 
+    /** Biểu tượng cho nền sáng: mây trắng trên nền trắng gần như biến mất, nên có bản màu đậm riêng. */
+    fun weatherCodeToDrawable(code: Int, isDay: Boolean, onLight: Boolean): Int {
+        val normal = weatherCodeToDrawable(code, isDay)
+        if (!onLight) return normal
+        return when (normal) {
+            R.drawable.ic_weather_moon -> R.drawable.ic_weather_moon_deep
+            R.drawable.ic_weather_partly_cloudy -> R.drawable.ic_weather_partly_cloudy_deep
+            R.drawable.ic_weather_partly_cloudy_night -> R.drawable.ic_weather_partly_cloudy_night_deep
+            R.drawable.ic_weather_cloudy -> R.drawable.ic_weather_cloudy_deep
+            R.drawable.ic_weather_fog -> R.drawable.ic_weather_fog_deep
+            R.drawable.ic_weather_rain -> R.drawable.ic_weather_rain_deep
+            R.drawable.ic_weather_snow -> R.drawable.ic_weather_snow_deep
+            R.drawable.ic_weather_storm -> R.drawable.ic_weather_storm_deep
+            else -> normal
+        }
+    }
+
     fun aqiLabelAndColor(aqi: Int): Pair<String, Long> = when {
         aqi < 0 -> "Chưa có số liệu" to 0xFFCBD5E1
         aqi <= 50 -> "Tốt" to 0xFF6EE7B7

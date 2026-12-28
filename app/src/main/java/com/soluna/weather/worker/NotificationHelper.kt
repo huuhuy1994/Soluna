@@ -26,6 +26,7 @@ import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
+import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.widget.WidgetRenderer
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -120,7 +121,7 @@ object NotificationHelper {
                     lines += up.daysRemaining to "${up.event.title} (${up.event.lunarDay}/${up.event.lunarMonth} ÂL)"
                 }
             }
-            LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 7).forEach { up ->
+            LunarCalendarEngine.findUpcomingSolarEvents(today, settings.shownSolarEvents(), 7).forEach { up ->
                 if (up.daysRemaining == 0 || up.daysRemaining == up.event.remindDaysBefore) {
                     val time = if (up.event.isAllDay) "" else " lúc ${up.event.timeLabel()}"
                     lines += up.daysRemaining to "${up.event.title}$time (${up.targetDate.dayOfMonth}/${up.targetDate.monthValue})"
@@ -138,7 +139,7 @@ object NotificationHelper {
         storage.setLastReminderDate(today.toString())
         if (lines.isEmpty()) return
 
-        val sorted = lines.sortedBy { it.first }.map { (days, text) ->
+        val sorted = lines.distinct().sortedBy { it.first }.map { (days, text) ->
             when (days) {
                 0 -> "Hôm nay: $text"
                 1 -> "Ngày mai: $text"
@@ -177,7 +178,7 @@ object NotificationHelper {
 
         val lunar = LunarCalendarEngine.convertSolarToLunar(today)
         val upcomingLunar = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
-        val upcomingSolar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 3).firstOrNull()
+        val upcomingSolar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.shownSolarEvents(), 3).firstOrNull()
         val solarHolidayToday = if (settings.isSolarHolidaysShown()) LunarCalendarEngine.getVietnameseSolarHoliday(today) else null
 
         val maxRainToday = snapshot.daily7d.firstOrNull()?.rainProbabilityMax ?: 0

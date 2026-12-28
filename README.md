@@ -29,11 +29,13 @@ Mở **Soluna → Cài đặt → Để widget luôn chạy** và cho phép từ
 | `domain/` | Thuật toán Âm lịch, phân tích thời tiết (không phụ thuộc giao diện, có kiểm thử) |
 | `data/` | Gọi API, lưu trữ, đồng bộ Lịch Google |
 | `ui/theme`, `ui/components` | Màu trời, thang chữ, mặt kính và các thành phần dùng chung |
+| `ui/map` | Bản đồ nền, lớp mưa radar, thao tác kéo và chụm |
 | `ui/screens` | Thời tiết, Lịch, Widget, Cài đặt |
 | `widget/`, `worker/`, `tile/` | Widget, tác vụ nền, nhắc nhở, ô Cài đặt nhanh |
 
 ## Nguồn dữ liệu và giấy phép
 
 - Thời tiết và không khí: [Open-Meteo](https://open-meteo.com) (CC BY 4.0), [WAQI](https://waqi.info) khi có mã riêng
-- Radar: [RainViewer](https://www.rainviewer.com), bản miễn phí cho mục đích cá nhân. Bản đồ: OpenStreetMap, CARTO
+- Radar: [RainViewer](https://www.rainviewer.com), bản miễn phí cho mục đích cá nhân
+- Bản đồ nền nhúng sẵn trong app: [Natural Earth](https://www.naturalearthdata.com) (miền công cộng), [GeoNames](https://www.geonames.org) (CC BY 4.0). Dựng bằng `tools/build_basemap.py`
 - Phông chữ Be Vietnam Pro (OFL), biểu tượng Material Icons (Apache 2.0), xem thư mục `licenses/`
