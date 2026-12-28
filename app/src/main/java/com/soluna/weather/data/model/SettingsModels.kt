@@ -155,6 +155,11 @@ data class SolunaSettings(
     val morningBriefHour: Int? = 6,
     val morningBriefMinute: Int? = 45,
     val statusBarTempEnabled: Boolean = false,
+    val eventReminderEnabled: Boolean? = true,
+    val eventReminderHour: Int? = 7,
+    val eventReminderMinute: Int? = 0,
+    val fullMoonReminderEnabled: Boolean? = false,
+    val gpsPromptDismissed: Boolean? = false,
     val liveAtmosphereEnabled: Boolean? = true,
     val windUnitMs: Boolean = false,
     val weekStartsSunday: Boolean = false,
@@ -202,16 +207,33 @@ data class SolunaSettings(
     fun isLiveAtmosphereEnabled(): Boolean = liveAtmosphereEnabled != false
     fun safeBriefHour(): Int = (morningBriefHour ?: 6).coerceIn(0, 23)
     fun safeBriefMinute(): Int = (morningBriefMinute ?: 45).coerceIn(0, 59)
+    fun isEventReminderEnabled(): Boolean = eventReminderEnabled != false
+    fun isFullMoonReminderEnabled(): Boolean = fullMoonReminderEnabled == true
+    fun safeReminderHour(): Int = (eventReminderHour ?: 7).coerceIn(0, 23)
+    fun safeReminderMinute(): Int = (eventReminderMinute ?: 0).coerceIn(0, 59)
+    fun isGpsPromptDismissed(): Boolean = gpsPromptDismissed == true
+    fun hasGpsLocation(): Boolean = safeLocations().any { it.isGps }
+    fun safeActiveIndex(): Int = activeLocationIndex.coerceIn(0, safeLocations().lastIndex)
     fun safeClockPackage(): String = preferredClockPackage.orEmpty()
     fun safeWaqiToken(): String = waqiToken.orEmpty()
     fun safeIconVariant(): AppIconVariant = iconVariant ?: AppIconVariant.DEFAULT
     fun safeWidgetStyle(): WidgetStyleConfig = widgetStyle ?: WidgetStyleConfig()
     fun safeLunarEvents(): List<LunarEvent> = lunarEvents.orEmpty()
     fun safeSolarEvents(): List<SolarEvent> = solarEvents.orEmpty()
+
+    /** Ghép thay đổi từ lần đồng bộ theo id, để không ghi đè sự kiện vừa thêm hoặc xoá trong lúc đồng bộ. */
+    fun mergeSolarEvents(changed: List<SolarEvent>): SolunaSettings {
+        val byId = changed.associateBy { it.id }
+        return copy(solarEvents = safeSolarEvents().map { byId[it.id] ?: it })
+    }
 }
 
 data class SolunaBackupPayload(
-    val version: Int = 14,
+    val version: Int = CURRENT_VERSION,
     val exportedAtMillis: Long = System.currentTimeMillis(),
-    val settings: SolunaSettings
-)
+    val settings: SolunaSettings? = null
+) {
+    companion object {
+        const val CURRENT_VERSION = 20
+    }
+}

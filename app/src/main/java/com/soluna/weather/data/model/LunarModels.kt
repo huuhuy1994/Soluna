@@ -15,7 +15,14 @@ data class LunarDate(
     val hoangDaoHours: List<String>,
     val moonPhaseName: String,
     val moonIlluminationPercent: Int,
-    val holidayName: String? = null
+    val holidayName: String? = null,
+    /** Ngày cuối cùng của tháng Âm (29 hoặc 30). */
+    val isLastDayOfMonth: Boolean = false,
+    /** Tên vị thần trực nhật theo vòng Hoàng đạo / Hắc đạo. */
+    val dayGod: String = "",
+    val isAuspiciousDay: Boolean = false,
+    /** Con giáp xung với ngày (lục xung). */
+    val clashChi: String = ""
 ) {
     fun shortLabel(): String {
         val leapSuffix = if (isLeapMonth) "N" else ""
@@ -23,6 +30,15 @@ data class LunarDate(
     }
 
     fun isSpecialDay(): Boolean = day == 1 || day == 15 || holidayName != null
+
+    fun monthName(): String = MONTH_NAMES[(month - 1).coerceIn(0, 11)] + if (isLeapMonth) " (nhuận)" else ""
+
+    companion object {
+        private val MONTH_NAMES = arrayOf(
+            "Giêng", "Hai", "Ba", "Tư", "Năm", "Sáu",
+            "Bảy", "Tám", "Chín", "Mười", "Mười Một", "Chạp"
+        )
+    }
 }
 
 data class LunarEvent(
@@ -36,7 +52,15 @@ data class LunarEvent(
 
 data class UpcomingLunarEvent(
     val event: LunarEvent,
-    val daysRemaining: Int
+    val daysRemaining: Int,
+    val targetDate: LocalDate
+)
+
+/** Một giờ (canh 2 tiếng) trong ngày theo 12 con giáp. */
+data class LunarHour(
+    val chi: String,
+    val range: String,
+    val isAuspicious: Boolean
 )
 
 data class SolarEvent(
@@ -64,7 +88,7 @@ data class SolarEvent(
 
     fun dateShortLabel(): String = when (effectiveRecurrence()) {
         "MONTHLY" -> "Ngày $day hàng tháng"
-        "YEARLY" -> "$day/$month (Hàng năm)"
+        "YEARLY" -> "$day/$month hàng năm"
         else -> "$day/$month/$year"
     }
 }

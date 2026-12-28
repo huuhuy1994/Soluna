@@ -2,6 +2,7 @@ package com.soluna.weather.domain
 
 import com.soluna.weather.data.model.LunarDate
 import com.soluna.weather.data.model.LunarEvent
+import com.soluna.weather.data.model.LunarHour
 import com.soluna.weather.data.model.SolarEvent
 import com.soluna.weather.data.model.SolarHolidayPreset
 import com.soluna.weather.data.model.UpcomingLunarEvent
@@ -16,7 +17,7 @@ import kotlin.math.sin
 
 /**
  * Thuật toán Lịch Âm chuẩn Việt Nam (múi giờ GMT+7), hoạt động 100% ngoại tuyến.
- * Bao gồm: Chuyển đổi Dương -> Âm, Tháng nhuận, Can Chi, 24 Tiết khí, Giờ Hoàng Đạo, Pha trăng & Ngày lễ Dương lịch VN.
+ * Bao gồm: Chuyển đổi Dương <-> Âm, Tháng nhuận, Can Chi, 24 Tiết khí, Giờ Hoàng Đạo, Pha trăng & Ngày lễ Dương lịch VN.
  */
 object LunarCalendarEngine {
 
@@ -45,6 +46,19 @@ object LunarCalendarEngine {
         intArrayOf(2, 4, 5, 8, 9, 11),  // Thìn, Tuất
         intArrayOf(1, 4, 6, 7, 10, 11)  // Tỵ, Hợi
     )
+
+    /** Vòng 12 thần trực nhật, bắt đầu từ Thanh Long. true = Hoàng đạo. */
+    private val DAY_GODS = arrayOf(
+        "Thanh Long" to true, "Minh Đường" to true, "Thiên Hình" to false, "Chu Tước" to false,
+        "Kim Quỹ" to true, "Kim Đường" to true, "Bạch Hổ" to false, "Ngọc Đường" to true,
+        "Thiên Lao" to false, "Nguyên Vũ" to false, "Tư Mệnh" to true, "Câu Trận" to false
+    )
+
+    /** Địa chi khởi Thanh Long theo tháng Âm: Giêng/Bảy khởi Tý, Hai/Tám khởi Dần... */
+    private fun dayGodIndex(lunarMonth: Int, chiDayIndex: Int): Int {
+        val start = ((lunarMonth - 1) % 6) * 2
+        return ((chiDayIndex - start) % 12 + 12) % 12
+    }
 
     val vietnameseSolarHolidays: List<SolarHolidayPreset> = listOf(
         SolarHolidayPreset(1, 1, "Tết Dương lịch"),
@@ -171,17 +185,111 @@ object LunarCalendarEngine {
         return i - 1
     }
 
-    fun convertSolarToLunar(date: LocalDate): LunarDate {
-        return convertSolarToLunar(date.dayOfMonth, date.monthValue, date.year)
+    // Lưới lịch, widget và nhắc việc hỏi đi hỏi lại cùng một nhóm ngày, nên nhớ lại kết quả gần nhất.
+    private const val CACHE_LIMIT = 900
+    private val lunarCache = object : LinkedHashMap<Long, LunarDate>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, LunarDate>?): Boolean = size > CACHE_LIMIT
     }
 
-    fun convertSolarToLunar(dd: Int, mm: Int, yy: Int): LunarDate {
+    fun convertSolarToLunar(date: LocalDate): LunarDate {
+        val key = date.toEpochDay()
+        synchronized(lunarCache) { lunarCache[key]?.let { return it } }
+        val result = computeLunar(date.dayOfMonth, date.monthValue, date.year)
+        synchronized(lunarCache) { lunarCache[key] = result }
+        return result
+    }
+
+    fun convertSolarToLunar(dd: Int, mm: Int, yy: Int): LunarDate = convertSolarToLunar(LocalDate.of(yy, mm, dd))
+
+    /**
+     * Đổi Âm -> Dương. Trả về null nếu ngày không tồn tại
+     * (ví dụ 30 của tháng thiếu, hoặc tháng nhuận không có trong năm đó).
+     */
+    fun convertLunarToSolar(day: Int, month: Int, year: Int, leap: Boolean = false): LocalDate? {
+        if (day !in 1..30 || month !in 1..12 || year !in 1900..2100) return null
+        val a11: Int
+        val b11: Int
+        if (month < 11) {
+            a11 = getLunarMonth11(year - 1, TIME_ZONE)
+            b11 = getLunarMonth11(year, TIME_ZONE)
+        } else {
+            a11 = getLunarMonth11(year, TIME_ZONE)
+            b11 = getLunarMonth11(year + 1, TIME_ZONE)
+        }
+        val k = floor(0.5 + (a11 - 2415021.076998695) / 29.530588853).toInt()
+        var off = month - 11
+        if (off < 0) off += 12
+        if (b11 - a11 > 365) {
+            val leapOff = getLeapMonthOffset(a11, TIME_ZONE)
+            var leapMonth = leapOff - 2
+            if (leapMonth < 0) leapMonth += 12
+            if (leap && month != leapMonth) return null
+            if (leap || off >= leapOff) off += 1
+        } else if (leap) {
+            return null
+        }
+        val monthStart = getNewMoonDay(k + off, TIME_ZONE)
+        val candidate = dateFromJd(monthStart + day - 1)
+        // Kiểm tra ngược để loại ngày 30 của tháng thiếu
+        val check = convertSolarToLunar(candidate)
+        return candidate.takeIf { check.day == day && check.month == month && check.isLeapMonth == leap }
+    }
+
+    private fun dateFromJd(jd: Int): LocalDate = LocalDate.ofEpochDay((jd - 2440588).toLong())
+
+    /**
+     * Sự kiện Âm lịch có rơi vào ngày này không. Ngày 30 của tháng chỉ có 29 ngày
+     * được tính vào ngày cuối tháng, theo cách làm giỗ thông thường.
+     */
+    fun matchesLunarEvent(lunar: LunarDate, ev: LunarEvent): Boolean {
+        if (lunar.isLeapMonth || lunar.month != ev.lunarMonth) return false
+        return lunar.day == ev.lunarDay || (ev.lunarDay == 30 && lunar.isLastDayOfMonth && lunar.day == 29)
+    }
+
+    /** Lần tới gần nhất (tính cả hôm nay) của một ngày Âm lịch lặp hàng năm. */
+    fun nextLunarOccurrence(from: LocalDate, ev: LunarEvent): LocalDate? {
+        val currentYear = convertSolarToLunar(from).year
+        for (y in currentYear..currentYear + 2) {
+            val date = convertLunarToSolar(ev.lunarDay, ev.lunarMonth, y)
+                ?: if (ev.lunarDay == 30) convertLunarToSolar(29, ev.lunarMonth, y) else null
+            if (date != null && !date.isBefore(from)) return date
+        }
+        return null
+    }
+
+    /** Mùng 1 Tết gần nhất, tính từ [from] (kể cả hôm nay). */
+    fun nextTet(from: LocalDate): LocalDate {
+        val y = convertSolarToLunar(from).year
+        val thisYear = convertLunarToSolar(1, 1, y)
+        if (thisYear != null && !thisYear.isBefore(from)) return thisYear
+        return convertLunarToSolar(1, 1, y + 1) ?: from
+    }
+
+    fun canChiOfYear(lunarYear: Int): String = "${CAN[(lunarYear + 6) % 10]} ${CHI[(lunarYear + 8) % 12]}"
+
+    /** 12 khung giờ của ngày kèm trạng thái Hoàng đạo. */
+    fun hoursOfDay(lunar: LunarDate): List<LunarHour> {
+        val lucky = HOANG_DAO_TABLE[((lunar.julianDay + 1) % 12) % 6]
+        return CHI_HOURS.mapIndexed { i, label ->
+            LunarHour(
+                chi = label.substringBefore(" "),
+                range = label.substringAfter("(").removeSuffix(")"),
+                isAuspicious = i in lucky
+            )
+        }
+    }
+
+    /** Chỉ số canh giờ hiện tại: 23h–1h là Tý (0), 1h–3h là Sửu (1)... */
+    fun hourIndex(hour: Int): Int = ((hour + 1) / 2) % 12
+
+    private fun computeLunar(dd: Int, mm: Int, yy: Int): LunarDate {
         val dayNumber = jdFromDate(dd, mm, yy)
         val k = floor((dayNumber - 2415021.076998695) / 29.530588853).toInt()
-        var monthStart = getNewMoonDay(k + 1, TIME_ZONE)
-        if (monthStart > dayNumber) {
-            monthStart = getNewMoonDay(k, TIME_ZONE)
-        }
+        // Lùi dần tới điểm sóc gần nhất không vượt quá ngày đang xét. Lùi một bước là chưa đủ:
+        // khi sóc rơi sát nửa đêm, k ước lượng bị dư và ra "ngày 0" (ví dụ 7/5/2054).
+        var moon = k + 1
+        while (getNewMoonDay(moon, TIME_ZONE) > dayNumber) moon--
+        val monthStart = getNewMoonDay(moon, TIME_ZONE)
         var a11 = getLunarMonth11(yy, TIME_ZONE)
         var b11 = a11
         var lunarYear: Int
@@ -227,17 +335,24 @@ object LunarCalendarEngine {
         val age = ((lunarDay - 1).toDouble() / 29.53).coerceIn(0.0, 1.0)
         val illumination = (((1.0 - cos(2.0 * PI * age)) / 2.0) * 100.0).toInt().coerceIn(0, 100)
         val phaseName = when (lunarDay) {
-            1 -> "Trăng non (Sóc)"
-            in 2..6 -> "Trăng lưỡi liềm đầu tháng"
-            7, 8 -> "Trăng bán nguyệt đầu"
-            in 9..13 -> "Trăng khuyết tròn dần"
-            14, 15, 16 -> "Trăng tròn (Vọng)"
-            in 17..21 -> "Trăng khuyết sau rằm"
-            22, 23 -> "Trăng bán nguyệt cuối"
-            else -> "Trăng tàn cuối tháng"
+            1 -> "Trăng non"
+            in 2..6 -> "Trăng lưỡi liềm"
+            7, 8 -> "Trăng thượng huyền"
+            in 9..13 -> "Trăng đang tròn dần"
+            14, 15, 16 -> "Trăng tròn"
+            in 17..21 -> "Trăng khuyết dần"
+            22, 23 -> "Trăng hạ huyền"
+            else -> "Trăng tàn"
         }
 
-        val holiday = if (!lunarLeap) getVietnameseHoliday(lunarDay, lunarMonth) else null
+        val nextMonthStart = getNewMoonDay(moon + 1, TIME_ZONE)
+        val isLastDay = dayNumber == nextMonthStart - 1
+        val holiday = when {
+            lunarLeap -> null
+            lunarMonth == 12 && isLastDay -> "Đêm Giao thừa"
+            else -> getVietnameseHoliday(lunarDay, lunarMonth)
+        }
+        val (godName, godGood) = DAY_GODS[dayGodIndex(lunarMonth, chiDayIndex)]
 
         return LunarDate(
             day = lunarDay,
@@ -252,7 +367,11 @@ object LunarCalendarEngine {
             hoangDaoHours = hoangDaoHours,
             moonPhaseName = phaseName,
             moonIlluminationPercent = illumination,
-            holidayName = holiday
+            holidayName = holiday,
+            isLastDayOfMonth = isLastDay,
+            dayGod = godName,
+            isAuspiciousDay = godGood,
+            clashChi = CHI[(chiDayIndex + 6) % 12]
         )
     }
 
@@ -277,21 +396,11 @@ object LunarCalendarEngine {
         events: List<LunarEvent>,
         lookAheadDays: Int = 35
     ): List<UpcomingLunarEvent> {
-        if (events.isEmpty()) return emptyList()
-        val results = mutableListOf<UpcomingLunarEvent>()
-        val matchedIds = mutableSetOf<String>()
-
-        for (offset in 0..lookAheadDays) {
-            val lunar = convertSolarToLunar(today.plusDays(offset.toLong()))
-            if (lunar.isLeapMonth) continue
-            for (ev in events) {
-                if (ev.id !in matchedIds && ev.lunarDay == lunar.day && ev.lunarMonth == lunar.month) {
-                    results.add(UpcomingLunarEvent(ev, offset))
-                    matchedIds.add(ev.id)
-                }
-            }
-        }
-        return results.sortedBy { it.daysRemaining }
+        return events.mapNotNull { ev ->
+            val target = nextLunarOccurrence(today, ev) ?: return@mapNotNull null
+            val days = ChronoUnit.DAYS.between(today, target).toInt()
+            if (days in 0..lookAheadDays) UpcomingLunarEvent(ev, days, target) else null
+        }.sortedBy { it.daysRemaining }
     }
 
     fun safeSolarDate(year: Int, month: Int, day: Int): LocalDate {

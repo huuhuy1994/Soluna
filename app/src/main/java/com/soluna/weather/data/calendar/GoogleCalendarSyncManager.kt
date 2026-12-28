@@ -22,7 +22,8 @@ data class GoogleCalendarInfo(
     val id: Long,
     val displayName: String,
     val accountName: String,
-    val isPrimary: Boolean
+    val isPrimary: Boolean,
+    val isWritable: Boolean = true
 )
 
 data class GoogleUpcomingCalendarItem(
@@ -31,7 +32,9 @@ data class GoogleUpcomingCalendarItem(
     val isAllDay: Boolean,
     val location: String,
     val calendarId: Long = 1L,
-    val eventId: Long = -1L
+    val eventId: Long = -1L,
+    /** Sự kiện lặp: mỗi lần lặp dùng chung một eventId. */
+    val isRecurring: Boolean = false
 )
 
 data class CalendarSyncResult(
@@ -60,7 +63,8 @@ object GoogleCalendarSyncManager {
             CalendarContract.Calendars._ID,
             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
             CalendarContract.Calendars.ACCOUNT_NAME,
-            CalendarContract.Calendars.IS_PRIMARY
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
         )
         val cursor: Cursor? = runCatching {
             context.contentResolver.query(
@@ -77,13 +81,16 @@ object GoogleCalendarSyncManager {
             val nameIdx = it.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
             val accIdx = it.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
             val priIdx = it.getColumnIndex(CalendarContract.Calendars.IS_PRIMARY)
+            val accessIdx = it.getColumnIndex(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
             while (it.moveToNext()) {
                 val id = if (idIdx >= 0) it.getLong(idIdx) else -1L
                 val name = if (nameIdx >= 0) it.getString(nameIdx).orEmpty() else "Lịch"
                 val acc = if (accIdx >= 0) it.getString(accIdx).orEmpty() else ""
                 val isPri = if (priIdx >= 0) it.getInt(priIdx) != 0 else false
+                val writable = accessIdx < 0 ||
+                    it.getInt(accessIdx) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
                 if (id > 0L) {
-                    result.add(GoogleCalendarInfo(id, name, acc, isPri))
+                    result.add(GoogleCalendarInfo(id, name, acc, isPri, writable))
                 }
             }
         }
@@ -92,7 +99,7 @@ object GoogleCalendarSyncManager {
 
     fun resolveTargetCalendarIds(context: Context, preferredIds: List<Long>): List<Long> {
         val available = getAvailableCalendars(context)
-        if (available.isEmpty()) return listOf(1L)
+        if (available.isEmpty()) return emptyList()
         val availSet = available.map { it.id }.toSet()
         val matched = preferredIds.filter { it in availSet }.distinct()
         if (matched.isNotEmpty()) return matched
@@ -113,11 +120,22 @@ object GoogleCalendarSyncManager {
         if (!hasCalendarPermissions(context)) {
             return Result.failure(SecurityException("Chưa cấp quyền đọc/ghi Lịch"))
         }
-        return runCatching {
+        // Worker nền và giao diện có thể cùng đồng bộ một lúc
+        return synchronized(this) { runCatching {
             val targets = resolveTargetCalendarIds(context, calendarIds)
-            val writeTargetId = targets.first()
+            // Lịch ngày lễ, sinh nhật... chỉ đọc được, ghi vào sẽ thất bại
+            val writable = getAvailableCalendars(context).filter { it.isWritable }
+            val writeTargetId = targets.firstOrNull { id -> writable.any { it.id == id } }
+                ?: writable.firstOrNull { it.isPrimary }?.id
+                ?: writable.firstOrNull()?.id
+                ?: throw IllegalStateException("Máy chưa có lịch nào ghi được. Hãy thêm tài khoản Google.")
             var pushedLunar = 0
             var pushedSolar = 0
+
+            // Vừa đổi sang lịch khác: bản đã đẩy vào lịch cũ phải dọn đi, nếu không mỗi sự kiện hiện hai lần
+            val otherCalendars = writable.map { it.id }.filter { it != writeTargetId }
+            if (pushLunarEvents) removeTagged(context, otherCalendars, LUNAR_TAG)
+            if (pushSolarEvents) removeTagged(context, otherCalendars, SOLAR_TAG)
 
             if (pushLunarEvents) {
                 val (p, u) = pushLunarEventsToCalendar(context, writeTargetId, lunarEvents)
@@ -139,10 +157,10 @@ object GoogleCalendarSyncManager {
             val reconciledSolar = reconcileLinkedSolarEvents(context, solarEvents)
 
             val summary = buildString {
-                append("Đã đồng bộ Lịch Google")
-                if (pushLunarEvents) append(" • $pushedLunar ÂL")
-                if (pushSolarEvents) append(" • $pushedSolar DL")
-                if (pullUpcomingEvents) append(" • ${pulled.size} lịch sắp tới")
+                append("Đã đồng bộ với Lịch Google")
+                val pushed = pushedLunar + pushedSolar
+                if (pushed > 0) append(", đẩy lên $pushed sự kiện")
+                if (pullUpcomingEvents) append(", lấy về ${pulled.size} lịch sắp tới")
             }
 
             CalendarSyncResult(
@@ -152,6 +170,15 @@ object GoogleCalendarSyncManager {
                 pushedSolarCount = pushedSolar,
                 statusSummary = summary
             )
+        } }
+    }
+
+    private fun removeTagged(context: Context, calendarIds: List<Long>, tag: String) {
+        for (calId in calendarIds) {
+            for (rowId in queryTaggedEvents(context, calId, tag).values) {
+                val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, rowId)
+                runCatching { context.contentResolver.delete(uri, null, null) }
+            }
         }
     }
 
@@ -166,6 +193,7 @@ object GoogleCalendarSyncManager {
         val updatedList = solarEvents.map { ev ->
             val gId = ev.googleEventId?.toLongOrNull() ?: return@map ev
             val remote = querySingleGoogleEvent(context, gId) ?: return@map ev
+            if (remote.isRecurring) return@map ev // DTSTART của sự kiện lặp là lần đầu tiên, không phải lần đã lưu
             val zone = if (remote.isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()
             val dt = Instant.ofEpochMilli(remote.startMillis).atZone(zone)
             val newEv = ev.copy(
@@ -190,7 +218,8 @@ object GoogleCalendarSyncManager {
             CalendarContract.Events.DTSTART,
             CalendarContract.Events.ALL_DAY,
             CalendarContract.Events.EVENT_LOCATION,
-            CalendarContract.Events.CALENDAR_ID
+            CalendarContract.Events.CALENDAR_ID,
+            CalendarContract.Events.RRULE
         )
         return runCatching {
             context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
@@ -200,7 +229,7 @@ object GoogleCalendarSyncManager {
                 val allDay = c.getInt(2) != 0
                 val loc = c.getString(3).orEmpty()
                 val calId = c.getLong(4)
-                GoogleUpcomingCalendarItem(title, start, allDay, loc, calId, eventId)
+                GoogleUpcomingCalendarItem(title, start, allDay, loc, calId, eventId, !c.getString(5).isNullOrBlank())
             }
         }.getOrNull()
     }
@@ -210,7 +239,6 @@ object GoogleCalendarSyncManager {
         calendarId: Long,
         lunarEvents: List<LunarEvent>
     ): Pair<Int, Int> {
-        val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
         var pushed = 0
         var updated = 0
@@ -226,7 +254,7 @@ object GoogleCalendarSyncManager {
         }
 
         for (ev in lunarEvents) {
-            val solarDate = findNextSolarForLunar(today, ev.lunarDay, ev.lunarMonth) ?: continue
+            val solarDate = LunarCalendarEngine.nextLunarOccurrence(today, ev) ?: continue
             val startMillis = solarDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             val endMillis = solarDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             val tagKey = "$LUNAR_TAG:${ev.id}"
@@ -250,12 +278,13 @@ object GoogleCalendarSyncManager {
             if (existingId != null) {
                 val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
                 context.contentResolver.update(uri, values, null, null)
+                replaceReminder(context, existingId, ev.remindDaysBefore)
                 updated++
             } else {
                 val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
                 if (inserted != null) {
                     val newId = ContentUris.parseId(inserted)
-                    insertReminderIfNeeded(context, newId, ev.remindDaysBefore)
+                    replaceReminder(context, newId, ev.remindDaysBefore)
                     pushed++
                 }
             }
@@ -287,7 +316,8 @@ object GoogleCalendarSyncManager {
         }
 
         for (ev in ownedSolarEvents) {
-            val targetDate = if (ev.isYearlyRecurring) {
+            val rrule = recurrenceRule(ev)
+            val targetDate = if (rrule != null) {
                 LunarCalendarEngine.nextOccurrenceForSolarEvent(today, ev) ?: continue
             } else {
                 LunarCalendarEngine.safeSolarDate(ev.year, ev.month, ev.day)
@@ -319,13 +349,17 @@ object GoogleCalendarSyncManager {
                 put(CalendarContract.Events.TITLE, ev.title)
                 put(CalendarContract.Events.DESCRIPTION, desc)
                 put(CalendarContract.Events.DTSTART, startMillis)
-                put(CalendarContract.Events.DTEND, endMillis)
                 put(CalendarContract.Events.EVENT_TIMEZONE, eventTz)
                 put(CalendarContract.Events.ALL_DAY, if (ev.isAllDay) 1 else 0)
-                if (ev.isYearlyRecurring) {
-                    put(CalendarContract.Events.RRULE, "FREQ=YEARLY")
+                // Android bắt buộc: sự kiện lặp dùng DURATION, sự kiện một lần dùng DTEND, không được có cả hai
+                if (rrule != null) {
+                    put(CalendarContract.Events.RRULE, rrule)
+                    put(CalendarContract.Events.DURATION, if (ev.isAllDay) "P1D" else "PT1H")
+                    putNull(CalendarContract.Events.DTEND)
                 } else {
                     putNull(CalendarContract.Events.RRULE)
+                    putNull(CalendarContract.Events.DURATION)
+                    put(CalendarContract.Events.DTEND, endMillis)
                 }
             }
 
@@ -333,12 +367,13 @@ object GoogleCalendarSyncManager {
             if (existingId != null) {
                 val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
                 context.contentResolver.update(uri, values, null, null)
+                replaceReminder(context, existingId, ev.remindDaysBefore)
                 updated++
             } else {
                 val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
                 if (inserted != null) {
                     val newId = ContentUris.parseId(inserted)
-                    insertReminderIfNeeded(context, newId, ev.remindDaysBefore)
+                    replaceReminder(context, newId, ev.remindDaysBefore)
                     pushed++
                 }
             }
@@ -346,7 +381,22 @@ object GoogleCalendarSyncManager {
         return pushed to updated
     }
 
-    private fun insertReminderIfNeeded(context: Context, eventId: Long, remindDaysBefore: Int) {
+    private fun recurrenceRule(ev: SolarEvent): String? = when (ev.effectiveRecurrence()) {
+        "YEARLY" -> "FREQ=YEARLY"
+        // -1 = ngày cuối tháng, để sự kiện ngày 31 không bị bỏ qua ở tháng ngắn
+        "MONTHLY" -> if (ev.day >= 31) "FREQ=MONTHLY;BYMONTHDAY=-1" else "FREQ=MONTHLY;BYMONTHDAY=${ev.day}"
+        else -> null
+    }
+
+    /** Đổi số ngày nhắc trước thì lời nhắc cũ trên Google cũng phải đổi theo. */
+    private fun replaceReminder(context: Context, eventId: Long, remindDaysBefore: Int) {
+        runCatching {
+            context.contentResolver.delete(
+                CalendarContract.Reminders.CONTENT_URI,
+                "${CalendarContract.Reminders.EVENT_ID} = ?",
+                arrayOf(eventId.toString())
+            )
+        }
         if (remindDaysBefore <= 0) return
         val reminderVals = ContentValues().apply {
             put(CalendarContract.Reminders.EVENT_ID, eventId)
@@ -411,7 +461,8 @@ object GoogleCalendarSyncManager {
     private fun queryTaggedEvents(context: Context, calendarId: Long, tag: String): Map<String, Long> {
         val map = mutableMapOf<String, Long>()
         val projection = arrayOf(CalendarContract.Events._ID, CalendarContract.Events.DESCRIPTION)
-        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DESCRIPTION} LIKE ?"
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DESCRIPTION} LIKE ? " +
+            "AND ${CalendarContract.Events.DELETED} != 1"
         val args = arrayOf(calendarId.toString(), "%$tag:%")
         context.contentResolver.query(
             CalendarContract.Events.CONTENT_URI,
@@ -444,9 +495,12 @@ object GoogleCalendarSyncManager {
     ): List<GoogleUpcomingCalendarItem> {
         if (!hasCalendarPermissions(context) || calendarIds.isEmpty()) return emptyList()
         val zone = ZoneId.systemDefault()
-        val startMillis = LocalDate.now().minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val endMillis = LocalDate.now().plusDays(daysAhead.toLong()).atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
-        return queryEventsInRange(context, calendarIds, startMillis, endMillis, filterKeyword).take(30)
+        val today = LocalDate.now()
+        val startMillis = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMillis = today.plusDays(daysAhead.toLong()).atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
+        return queryEventsInRange(context, calendarIds, startMillis, endMillis, filterKeyword)
+            .filterNot { toLocalDate(it).isBefore(today) }
+            .take(60)
     }
 
     fun fetchGoogleEventsForMonth(
@@ -460,8 +514,13 @@ object GoogleCalendarSyncManager {
         val startMillis = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val endMillis = month.atEndOfMonth().atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli()
         return queryEventsInRange(context, calendarIds, startMillis, endMillis, filterKeyword)
+            .filter { YearMonth.from(toLocalDate(it)) == month }
     }
 
+    /**
+     * Đọc bảng Instances thay vì Events: Events chỉ lưu lần đầu của sự kiện lặp,
+     * nên sinh nhật hàng năm hay họp hàng tuần trước đây không bao giờ hiện ra.
+     */
     private fun queryEventsInRange(
         context: Context,
         calendarIds: List<Long>,
@@ -472,60 +531,49 @@ object GoogleCalendarSyncManager {
         val list = mutableListOf<GoogleUpcomingCalendarItem>()
         val placeholders = calendarIds.joinToString(",") { "?" }
         val projection = arrayOf(
-            CalendarContract.Events._ID,
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.ALL_DAY,
-            CalendarContract.Events.EVENT_LOCATION,
-            CalendarContract.Events.DESCRIPTION,
-            CalendarContract.Events.CALENDAR_ID
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.CALENDAR_ID,
+            CalendarContract.Instances.RRULE
         )
-        val selection = "${CalendarContract.Events.CALENDAR_ID} IN ($placeholders) AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
-        val args = (calendarIds.map { it.toString() } + listOf(startMillis.toString(), endMillis.toString())).toTypedArray()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().let {
+            ContentUris.appendId(it, startMillis)
+            ContentUris.appendId(it, endMillis)
+            it.build()
+        }
+        val selection = "${CalendarContract.Instances.CALENDAR_ID} IN ($placeholders)"
+        val args = calendarIds.map { it.toString() }.toTypedArray()
         val kw = filterKeyword.trim().lowercase()
 
         runCatching {
             context.contentResolver.query(
-                CalendarContract.Events.CONTENT_URI,
-                projection,
-                selection,
-                args,
-                "${CalendarContract.Events.DTSTART} ASC"
+                uri, projection, selection, args, "${CalendarContract.Instances.BEGIN} ASC"
             )?.use { c ->
-                val idIdx = c.getColumnIndex(CalendarContract.Events._ID)
-                val tIdx = c.getColumnIndex(CalendarContract.Events.TITLE)
-                val sIdx = c.getColumnIndex(CalendarContract.Events.DTSTART)
-                val aIdx = c.getColumnIndex(CalendarContract.Events.ALL_DAY)
-                val lIdx = c.getColumnIndex(CalendarContract.Events.EVENT_LOCATION)
-                val dIdx = c.getColumnIndex(CalendarContract.Events.DESCRIPTION)
-                val cIdx = c.getColumnIndex(CalendarContract.Events.CALENDAR_ID)
                 while (c.moveToNext()) {
-                    val desc = if (dIdx >= 0) c.getString(dIdx).orEmpty() else ""
+                    val desc = c.getString(5).orEmpty()
                     if (desc.contains(LUNAR_TAG) || desc.contains(SOLAR_TAG)) continue
-                    val title = if (tIdx >= 0) c.getString(tIdx).orEmpty() else ""
+                    val title = c.getString(1).orEmpty()
                     if (title.isBlank()) continue
                     if (kw.isNotEmpty() && !title.lowercase().contains(kw) && !desc.lowercase().contains(kw)) continue
-                    val evId = if (idIdx >= 0) c.getLong(idIdx) else -1L
-                    val start = if (sIdx >= 0) c.getLong(sIdx) else startMillis
-                    val allDay = if (aIdx >= 0) c.getInt(aIdx) != 0 else false
-                    val loc = if (lIdx >= 0) c.getString(lIdx).orEmpty() else ""
-                    val calId = if (cIdx >= 0) c.getLong(cIdx) else 1L
-                    list.add(GoogleUpcomingCalendarItem(title, start, allDay, loc, calId, evId))
+                    list.add(
+                        GoogleUpcomingCalendarItem(
+                            title = title,
+                            startMillis = c.getLong(2),
+                            isAllDay = c.getInt(3) != 0,
+                            location = c.getString(4).orEmpty(),
+                            calendarId = c.getLong(6),
+                            eventId = c.getLong(0),
+                            isRecurring = !c.getString(7).isNullOrBlank()
+                        )
+                    )
                 }
             }
         }
         return list
-    }
-
-    private fun findNextSolarForLunar(today: LocalDate, targetDay: Int, targetMonth: Int): LocalDate? {
-        for (offset in 0..420) {
-            val candidate = today.plusDays(offset.toLong())
-            val lunar = LunarCalendarEngine.convertSolarToLunar(candidate)
-            if (!lunar.isLeapMonth && lunar.month == targetMonth && lunar.day == targetDay) {
-                return candidate
-            }
-        }
-        return null
     }
 
     fun toLocalDate(item: GoogleUpcomingCalendarItem): LocalDate {

@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="44dp" android:height="44dp" android:viewportWidth="44" android:viewportHeight="44">
+    <!-- Trăng khuyết phía sau mây -->
+    <path android:pathData="M20.5,5.2 C14.2,6.7 10.6,13.2 12.4,19.4 C14.2,25.6 20.7,28.9 26.7,26.7 C22.7,30.0 16.6,30.1 12.1,26.7 C6.5,22.4 5.4,14.5 9.6,9.0 C12.3,5.5 16.5,4.1 20.5,5.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="8" android:startY="5" android:endX="24" android:endY="28" android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFE4ECFA" android:offset="0.5" />
+                <item android:color="#FFA9C2E6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Frosted Liquid Glass Cloud -->
+    <path
+        android:pathData="M11.5,34.5 L31.5,34.5 C35.6,34.5 39,31.2 39,27.1 C39,23.3 36.2,20.2 32.5,19.7 C31.4,15.3 27.4,12 22.6,12 C18.1,12 14.4,15.0 13.1,19.1 C9.2,19.6 6,23.0 6,27.0 C6,31.2 8.5,34.5 11.5,34.5 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#E6FFFFFF">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="22" android:startY="12" android:endX="22" android:endY="35" android:type="linear">
+                <item android:color="#EBFFFFFF" android:offset="0.0" />
+                <item android:color="#CCDCF0FF" android:offset="0.6" />
+                <item android:color="#A6A8C8EC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

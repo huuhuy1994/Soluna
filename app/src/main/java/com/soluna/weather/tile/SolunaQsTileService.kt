@@ -29,7 +29,10 @@ class SolunaQsTileService : TileService() {
         val snap = WeatherRepository(applicationContext).getSmartCachedWeather()
         if (snap != null) {
             tile.state = Tile.STATE_ACTIVE
-            tile.label = "${snap.currentTemp.roundToInt()}° · AQI ${snap.airQuality.usAqi}"
+            tile.label = buildString {
+                append("${snap.currentTemp.roundToInt()}°")
+                if (snap.airQuality.isAvailable()) append(" · AQI ${snap.airQuality.usAqi}")
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = snap.location.name
             }

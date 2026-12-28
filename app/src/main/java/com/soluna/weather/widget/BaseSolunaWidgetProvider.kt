@@ -4,56 +4,86 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import com.soluna.weather.data.repository.WeatherRepository
+import com.soluna.weather.worker.BackgroundScope
 import com.soluna.weather.worker.WeatherSyncWorker
 
 abstract class BaseSolunaWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val repo = WeatherRepository(context)
-        WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
-        WeatherSyncWorker.enqueueImmediate(context, forceNetwork = false)
+        val app = context.applicationContext
+        BackgroundScope.run(this) {
+            val repo = WeatherRepository(app)
+            val settings = repo.getSettings()
+            // Hệ thống gọi onUpdate riêng cho từng loại widget, nên chỉ vẽ lại đúng loại này
+            WidgetRenderer.updateProvider(app, this::class.java, repo.getSmartCachedWeather(settings), settings)
+            WeatherSyncWorker.enqueueImmediate(app, forceNetwork = false)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        // Kéo giãn widget: vẽ lại nền kính theo kích thước mới để bo góc không bị méo
+        val app = context.applicationContext
+        BackgroundScope.run(this) {
+            val repo = WeatherRepository(app)
+            val settings = repo.getSettings()
+            WidgetRenderer.updateProvider(app, this::class.java, repo.getSmartCachedWeather(settings), settings)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        when (intent.action) {
+        when (val action = intent.action) {
+            WidgetRenderer.ACTION_REFRESH_WIDGET,
+            WidgetRenderer.ACTION_CYCLE_LOCATION,
+            WidgetRenderer.ACTION_TOGGLE_FORECAST_MODE,
+            CalendarWidgetRenderer.ACTION_MONTH_PREV,
+            CalendarWidgetRenderer.ACTION_MONTH_NEXT,
+            CalendarWidgetRenderer.ACTION_MONTH_TODAY -> {
+                val app = context.applicationContext
+                BackgroundScope.run(this) { handleTap(app, action) }
+            }
+            else -> super.onReceive(context, intent)
+        }
+    }
+
+    private fun handleTap(context: Context, action: String) {
+        val repo = WeatherRepository(context)
+        when (action) {
             WidgetRenderer.ACTION_REFRESH_WIDGET -> {
-                val repo = WeatherRepository(context)
+                val settings = repo.getSettings()
                 WidgetRenderer.updateAllWidgets(
-                    context, repo.getSmartCachedWeather(), repo.getSettings(), transientStatus = "Đang cập nhật..."
+                    context, repo.getSmartCachedWeather(settings), settings, transientStatus = "Đang cập nhật..."
                 )
                 WeatherSyncWorker.enqueueImmediate(context, forceNetwork = true)
             }
             WidgetRenderer.ACTION_CYCLE_LOCATION -> {
-                val repo = WeatherRepository(context)
-                val updated = repo.cycleNextLocation()
+                val settings = repo.cycleNextLocation()
+                val cached = repo.getSmartCachedWeather(settings)
                 WidgetRenderer.updateAllWidgets(
-                    context, repo.getSmartCachedWeather(), updated, transientStatus = "Đang chuyển vị trí..."
+                    context, cached, settings, transientStatus = if (cached == null) "Đang tải..." else null
                 )
-                WeatherSyncWorker.enqueueImmediate(context, forceNetwork = true)
+                // Đã có số liệu mới của nơi này thì không cần tải lại mỗi lần chuyển
+                WeatherSyncWorker.enqueueImmediate(context, forceNetwork = cached == null)
             }
             WidgetRenderer.ACTION_TOGGLE_FORECAST_MODE -> {
-                val repo = WeatherRepository(context)
-                val updated = repo.toggleWidgetForecastMode()
-                WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(), updated)
+                val settings = repo.toggleWidgetForecastMode()
+                WidgetRenderer.updateAllWidgets(context, repo.getSmartCachedWeather(settings), settings)
             }
-            CalendarWidgetRenderer.ACTION_MONTH_PREV -> {
-                val repo = WeatherRepository(context)
-                val nextOffset = repo.storage.getMonthWidgetOffset() - 1
-                repo.storage.setMonthWidgetOffset(nextOffset)
-                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
-            }
-            CalendarWidgetRenderer.ACTION_MONTH_NEXT -> {
-                val repo = WeatherRepository(context)
-                val nextOffset = repo.storage.getMonthWidgetOffset() + 1
-                repo.storage.setMonthWidgetOffset(nextOffset)
-                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
-            }
-            CalendarWidgetRenderer.ACTION_MONTH_TODAY -> {
-                val repo = WeatherRepository(context)
-                repo.storage.setMonthWidgetOffset(0)
-                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(), repo.getSettings())
+            else -> {
+                val offset = when (action) {
+                    CalendarWidgetRenderer.ACTION_MONTH_PREV -> repo.storage.getMonthWidgetOffset() - 1
+                    CalendarWidgetRenderer.ACTION_MONTH_NEXT -> repo.storage.getMonthWidgetOffset() + 1
+                    else -> 0
+                }
+                repo.storage.setMonthWidgetOffset(offset)
+                val settings = repo.getSettings()
+                CalendarWidgetRenderer.updateAllCalendarWidgets(context, repo.getSmartCachedWeather(settings), settings)
             }
         }
     }

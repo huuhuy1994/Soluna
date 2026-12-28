@@ -15,7 +15,8 @@ data class PermissionChecklistItem(
     val id: String,
     val title: String,
     val subtitle: String,
-    val isGranted: Boolean,
+    /** null = hệ thống không cho app biết trạng thái (ColorOS tự khởi chạy), nên không báo sai là "chưa cấp". */
+    val isGranted: Boolean?,
     val actionLabel: String
 )
 
@@ -36,31 +37,31 @@ object ColorOsPermissionHelper {
         return listOf(
             PermissionChecklistItem(
                 id = "battery",
-                title = "Không tối ưu hóa pin",
-                subtitle = "Ngăn ColorOS đóng băng tiến trình cập nhật widget ở chế độ nền",
+                title = "Không tối ưu pin",
+                subtitle = "Để máy không dừng cập nhật widget khi tắt màn hình",
                 isGranted = isBatteryOptimizationIgnored(context),
-                actionLabel = "Cấp quyền"
+                actionLabel = "Cho phép"
             ),
             PermissionChecklistItem(
                 id = "autolaunch",
-                title = "Tự khởi chạy (Auto-launch ColorOS)",
-                subtitle = "Cho phép Soluna tự khôi phục widget sau khi khởi động lại máy",
-                isGranted = false,
-                actionLabel = "Mở ColorOS"
+                title = "Tự khởi chạy",
+                subtitle = "Để widget chạy lại sau khi khởi động máy",
+                isGranted = null,
+                actionLabel = "Mở cài đặt"
             ),
             PermissionChecklistItem(
                 id = "location",
-                title = "Quyền vị trí (GPS)",
-                subtitle = "Cập nhật thời tiết tự động theo quận/huyện bạn đang di chuyển",
+                title = "Vị trí",
+                subtitle = "Để có dự báo đúng phường, quận bạn đang ở",
                 isGranted = LocationHelper.hasLocationPermission(context),
-                actionLabel = "Cấp quyền"
+                actionLabel = "Cho phép"
             ),
             PermissionChecklistItem(
                 id = "notification",
-                title = "Thông báo cảnh báo sớm",
-                subtitle = "Nhắc mưa to, gió lạnh, AQI xấu cô đọng cho màn hình khóa & đồng hồ",
+                title = "Thông báo",
+                subtitle = "Để nhắc sự kiện và báo trước khi mưa",
                 isGranted = hasNotificationPermission(context),
-                actionLabel = "Cấp quyền"
+                actionLabel = "Cho phép"
             )
         )
     }
@@ -97,6 +98,6 @@ object ColorOsPermissionHelper {
             data = Uri.parse("package:${context.packageName}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }
     }
 }

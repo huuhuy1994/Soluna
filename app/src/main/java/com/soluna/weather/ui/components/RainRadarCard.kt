@@ -2,9 +2,9 @@ package com.soluna.weather.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.RectF
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,19 +16,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -40,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,25 +44,26 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.google.gson.JsonParser
+import com.soluna.weather.data.remote.HttpClient
+import com.soluna.weather.ui.icons.SolunaIcons
+import com.soluna.weather.ui.theme.SolunaColors
+import com.soluna.weather.ui.theme.SolunaType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -76,41 +72,58 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.tan
 
-private data class RadarFrameMeta(
-    val timeEpochSec: Long,
-    val path: String,
-    val isNowcast: Boolean
+internal data class RadarFrame(val epochSec: Long, val path: String)
+
+internal class RadarBundle(
+    val base: ImageBitmap,
+    val overlays: List<ImageBitmap?>,
+    val frames: List<RadarFrame>,
+    val markerX: Float,
+    val markerY: Float,
+    /** false khi trạm radar không phủ tới đây: không thấy mưa trên bản đồ không có nghĩa là trời tạnh. */
+    val isCovered: Boolean
 )
 
-private data class NativeRadarBundle(
-    val baseMap: ImageBitmap,
-    val radarOverlays: List<ImageBitmap?>,
-    val frames: List<RadarFrameMeta>,
-    val centerNormX: Float,
-    val centerNormY: Float
-)
-
-private object NativeRadarLoader {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
-
-    private val tileCache = LinkedHashMap<String, Bitmap>(80, 0.75f, true)
-
-    @Synchronized
-    private fun getCachedTile(key: String): Bitmap? = tileCache[key]
-
-    @Synchronized
-    private fun putCachedTile(key: String, bmp: Bitmap) {
-        if (tileCache.size > 90) {
-            val firstKey = tileCache.keys.firstOrNull()
-            if (firstKey != null) tileCache.remove(firstKey)
-        }
-        tileCache[key] = bmp
+/** Một vùng bản đồ tính bằng toạ độ ô (tile) ở một mức zoom, cho phép số lẻ. */
+internal data class TileRegion(val zoom: Int, val left: Double, val top: Double, val span: Double) {
+    /** Cùng vùng địa lý đó, nhưng tính ở mức zoom khác. */
+    fun atZoom(other: Int): TileRegion {
+        val f = 2.0.pow(other - zoom)
+        return TileRegion(other, left * f, top * f, span * f)
     }
 
-    private fun latLonToTileFloat(lat: Double, lon: Double, zoom: Int): Pair<Double, Double> {
+    fun tiles(): List<Pair<Int, Int>> {
+        val x0 = floor(left).toInt()
+        val x1 = floor(left + span - 1e-9).toInt()
+        val y0 = floor(top).toInt()
+        val y1 = floor(top + span - 1e-9).toInt()
+        return (y0..y1).flatMap { y -> (x0..x1).map { x -> x to y } }
+    }
+}
+
+internal object RadarLoader {
+    /** Từ 1/1/2026 RainViewer chỉ còn phục vụ tới zoom 7, bảng màu số 2, không còn khung dự báo. */
+    const val RADAR_MAX_ZOOM = 7
+    const val MIN_ZOOM = 5
+    const val MAX_ZOOM = 9
+    private const val MAX_FRAMES = 6
+    private const val OUTPUT_SIZE = 720
+    private const val KEEP_MS = 5 * 60 * 1000L
+
+    /** Kết quả gần nhất: cuộn thẻ ra khỏi màn hình rồi quay lại thì không phải tải lại cả chục ô. */
+    @Volatile
+    private var latest: Triple<String, Long, RadarBundle>? = null
+
+    fun cached(lat: Double, lon: Double, zoom: Int): RadarBundle? = latest
+        ?.takeIf { it.first == keyOf(lat, lon, zoom) && System.currentTimeMillis() - it.second < KEEP_MS }?.third
+
+    private fun keyOf(lat: Double, lon: Double, zoom: Int) = "$lat,$lon,$zoom"
+
+    private val tileCache = object : LruCache<String, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    fun tilePosition(lat: Double, lon: Double, zoom: Int): Pair<Double, Double> {
         val n = 2.0.pow(zoom)
         val x = (lon + 180.0) / 360.0 * n
         val latRad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
@@ -118,352 +131,186 @@ private object NativeRadarLoader {
         return x to y
     }
 
-    private fun downloadBitmap(url: String): Bitmap? {
-        getCachedTile(url)?.let { return it }
-        return runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "SolunaWeatherAndroid/1.4")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val bytes = resp.body?.bytes() ?: return@use null
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also {
-                    putCachedTile(url, it)
-                }
-            }
-        }.getOrNull()
+    private fun get(url: String): ByteArray? = runCatching {
+        val req = Request.Builder().url(url).header("User-Agent", HttpClient.USER_AGENT).build()
+        HttpClient.shared.newCall(req).execute().use { resp -> if (resp.isSuccessful) resp.body?.bytes() else null }
+    }.getOrNull()
+
+    private fun tile(url: String): Bitmap? {
+        tileCache.get(url)?.let { return it }
+        val bytes = get(url) ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { tileCache.put(url, it) }
     }
 
-    private suspend fun stitch3x3Grid(
-        centerTileX: Int,
-        centerTileY: Int,
-        maxTile: Int,
-        urlBuilder: (x: Int, y: Int) -> String,
-        fallbackUrlBuilder: ((x: Int, y: Int) -> String)? = null
-    ): Bitmap? = coroutineScope {
-        val tileSize = 256
-        val coords = buildList {
-            for (dy in -1..1) {
-                for (dx in -1..1) {
-                    val tx = ((centerTileX + dx) % maxTile + maxTile) % maxTile
-                    val ty = (centerTileY + dy).coerceIn(0, maxTile - 1)
-                    add(Triple(dx + 1, dy + 1, tx to ty))
-                }
-            }
-        }
-        val fetched = coords.map { (gx, gy, xy) ->
+    /** Ghép các ô phủ kín [region] thành một ảnh vuông, phóng to nếu ô gốc ở mức zoom thấp hơn. */
+    private suspend fun stitch(region: TileRegion, url: (x: Int, y: Int) -> String): Bitmap? = coroutineScope {
+        val max = 1 shl region.zoom
+        val loaded = region.tiles().map { (tx, ty) ->
             async(Dispatchers.IO) {
-                val bmp = downloadBitmap(urlBuilder(xy.first, xy.second))
-                    ?: fallbackUrlBuilder?.let { downloadBitmap(it(xy.first, xy.second)) }
-                Triple(gx, gy, bmp)
+                if (ty !in 0 until max) null
+                else tile(url(((tx % max) + max) % max, ty))?.let { Triple(tx, ty, it) }
             }
-        }.awaitAll()
+        }.awaitAll().filterNotNull()
+        if (loaded.isEmpty()) return@coroutineScope null
 
-        if (fetched.all { it.third == null }) return@coroutineScope null
-
-        val out = Bitmap.createBitmap(tileSize * 3, tileSize * 3, Bitmap.Config.ARGB_8888)
-        val c = AndroidCanvas(out)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        for ((gx, gy, bmp) in fetched) {
-            if (bmp != null) {
-                val dst = Rect(gx * tileSize, gy * tileSize, (gx + 1) * tileSize, (gy + 1) * tileSize)
-                c.drawBitmap(bmp, null, dst, paint)
-            }
+        val scale = OUTPUT_SIZE / region.span
+        val out = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        for ((tx, ty, bmp) in loaded) {
+            val l = ((tx - region.left) * scale).toFloat()
+            val t = ((ty - region.top) * scale).toFloat()
+            canvas.drawBitmap(bmp, null, RectF(l, t, l + scale.toFloat(), t + scale.toFloat()), paint)
         }
         out
     }
 
-    suspend fun loadRadar(lat: Double, lon: Double, zoom: Int, isDark: Boolean): Result<NativeRadarBundle> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val (fx, fy) = latLonToTileFloat(lat, lon, zoom)
-                val cx = floor(fx).toInt()
-                val cy = floor(fy).toInt()
-                val maxTile = 1 shl zoom
+    private fun parseFrames(body: String): Pair<String, List<RadarFrame>> {
+        val obj = JsonParser.parseString(body).asJsonObject
+        val host = obj.get("host")?.asString ?: "https://tilecache.rainviewer.com"
+        val past = obj.getAsJsonObject("radar")?.getAsJsonArray("past")
+        val frames = past?.map { it.asJsonObject }
+            ?.map { RadarFrame(it.get("time").asLong, it.get("path").asString) }
+            .orEmpty()
+        return host to frames.takeLast(MAX_FRAMES)
+    }
 
-                // Position of user marker inside the 3x3 stitched grid [0..1]
-                val normX = ((1.0 + (fx - cx)) / 3.0).toFloat()
-                val normY = ((1.0 + (fy - cy)) / 3.0).toFloat()
+    suspend fun load(lat: Double, lon: Double, zoom: Int): RadarBundle = withContext(Dispatchers.IO) {
+        val (fx, fy) = tilePosition(lat, lon, zoom)
+        val region = TileRegion(zoom, fx - 1.5, fy - 1.5, 3.0)
+        val radarRegion = if (zoom > RADAR_MAX_ZOOM) region.atZoom(RADAR_MAX_ZOOM) else region
+        val rz = radarRegion.zoom
 
-                val themePath = if (isDark) "dark_all" else "rastertiles/voyager"
-                val baseBmp = stitch3x3Grid(
-                    centerTileX = cx,
-                    centerTileY = cy,
-                    maxTile = maxTile,
-                    urlBuilder = { x, y -> "https://a.basemaps.cartocdn.com/$themePath/$zoom/$x/$y.png" },
-                    fallbackUrlBuilder = { x, y -> "https://tile.openstreetmap.org/$zoom/$x/$y.png" }
-                ) ?: throw IllegalStateException("Không tải được nền bản đồ")
-
-                // Fetch RainViewer frame manifest
-                val metaReq = Request.Builder()
-                    .url("https://api.rainviewer.com/public/weather-maps.json")
-                    .header("User-Agent", "SolunaWeatherAndroid/1.4")
-                    .build()
-
-                val frames = mutableListOf<RadarFrameMeta>()
-                var host = "https://tilecache.rainviewer.com"
-                runCatching {
-                    client.newCall(metaReq).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val json = resp.body?.string() ?: return@use
-                            val obj = JsonParser.parseString(json).asJsonObject
-                            host = obj.get("host")?.asString ?: host
-                            val radar = obj.getAsJsonObject("radar")
-                            val past = radar?.getAsJsonArray("past")
-                            val nowcast = radar?.getAsJsonArray("nowcast")
-                            if (past != null) {
-                                val start = (past.size() - 6).coerceAtLeast(0)
-                                for (i in start until past.size()) {
-                                    val f = past[i].asJsonObject
-                                    frames.add(RadarFrameMeta(f.get("time").asLong, f.get("path").asString, false))
-                                }
-                            }
-                            if (nowcast != null) {
-                                for (i in 0 until nowcast.size().coerceAtMost(3)) {
-                                    val f = nowcast[i].asJsonObject
-                                    frames.add(RadarFrameMeta(f.get("time").asLong, f.get("path").asString, true))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val overlays = coroutineScope {
-                    frames.map { frame ->
-                        async(Dispatchers.IO) {
-                            stitch3x3Grid(
-                                centerTileX = cx,
-                                centerTileY = cy,
-                                maxTile = maxTile,
-                                urlBuilder = { x, y -> "$host${frame.path}/256/$zoom/$x/$y/2/1_1.png" }
-                            )?.asImageBitmap()
-                        }
-                    }.awaitAll()
-                }
-
-                NativeRadarBundle(
-                    baseMap = baseBmp.asImageBitmap(),
-                    radarOverlays = overlays,
-                    frames = frames,
-                    centerNormX = normX,
-                    centerNormY = normY
-                )
+        coroutineScope {
+            val base = async {
+                stitch(region) { x, y -> "https://a.basemaps.cartocdn.com/dark_all/$zoom/$x/$y@2x.png" }
             }
+            val manifest = get("https://api.rainviewer.com/public/weather-maps.json")
+                ?: throw IllegalStateException("Không tải được danh sách khung radar")
+            val (host, frames) = parseFrames(String(manifest, Charsets.UTF_8))
+            val overlays = frames.map { frame ->
+                async { stitch(radarRegion) { x, y -> "$host${frame.path}/512/$rz/$x/$y/2/1_1.png" }?.asImageBitmap() }
+            }
+            val covered = async { isCovered(host, lat, lon, rz) }
+            RadarBundle(
+                base = (base.await() ?: throw IllegalStateException("Không tải được nền bản đồ")).asImageBitmap(),
+                overlays = overlays.awaitAll(),
+                frames = frames,
+                markerX = 0.5f,
+                markerY = 0.5f,
+                isCovered = covered.await()
+            ).also { latest = Triple(keyOf(lat, lon, zoom), System.currentTimeMillis(), it) }
         }
+    }
+
+    /** Ảnh vùng phủ: trong suốt là có radar, đen là không có. Không tải được thì coi như có. */
+    private fun isCovered(host: String, lat: Double, lon: Double, zoom: Int): Boolean {
+        val (fx, fy) = tilePosition(lat, lon, zoom)
+        val bmp = tile("$host/v2/coverage/0/256/$zoom/${floor(fx).toInt()}/${floor(fy).toInt()}/0/0_0.png") ?: return true
+        val px = ((fx - floor(fx)) * bmp.width).toInt().coerceIn(0, bmp.width - 1)
+        val py = ((fy - floor(fy)) * bmp.height).toInt().coerceIn(0, bmp.height - 1)
+        return android.graphics.Color.alpha(bmp.getPixel(px, py)) < 40
+    }
 }
 
 @Composable
 fun RainRadarCard(
     latitude: Double,
     longitude: Double,
-    locationName: String,
-    isDark: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Đổi giá trị này để xin ảnh mới; ảnh còn mới thì vẫn dùng lại. */
+    refreshKey: Any? = null
 ) {
-    var zoom by remember { mutableIntStateOf(8) }
-    var reloadNonce by remember { mutableIntStateOf(0) }
-    var bundle by remember { mutableStateOf<NativeRadarBundle?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var frameIndex by remember { mutableIntStateOf(0) }
-    var isPlaying by remember { mutableStateOf(true) }
-    var showFullscreen by remember { mutableStateOf(false) }
+    var zoom by rememberSaveable { mutableIntStateOf(8) }
+    var reload by remember { mutableIntStateOf(0) }
+    var bundle by remember(latitude, longitude) { mutableStateOf<RadarBundle?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var frame by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(latitude, longitude, zoom, isDark, reloadNonce) {
-        isLoading = true
-        errorMsg = null
-        val res = NativeRadarLoader.loadRadar(latitude, longitude, zoom, isDark)
-        res.onSuccess {
+    LaunchedEffect(latitude, longitude, zoom, reload, refreshKey) {
+        failed = false
+        RadarLoader.cached(latitude, longitude, zoom)?.let {
             bundle = it
-            frameIndex = (it.frames.size - 1).coerceAtLeast(0)
-        }.onFailure {
-            errorMsg = "Không thể tải bản đồ radar. Chạm để thử lại."
+            frame = (it.frames.size - 1).coerceAtLeast(0)
+            loading = false
+            return@LaunchedEffect
         }
-        isLoading = false
+        loading = true
+        delay(250) // bấm phóng to liên tiếp thì chỉ tải mức cuối cùng
+        try {
+            bundle = RadarLoader.load(latitude, longitude, zoom).also { frame = (it.frames.size - 1).coerceAtLeast(0) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+        loading = false
     }
 
-    LaunchedEffect(bundle, isPlaying) {
+    LaunchedEffect(bundle, playing) {
         val count = bundle?.frames?.size ?: 0
-        if (count > 1 && isPlaying) {
-            while (true) {
-                delay(780)
-                frameIndex = (frameIndex + 1) % count
-            }
+        while (playing && count > 1) {
+            // Dừng lâu hơn ở khung mới nhất để mắt kịp nhận ra hiện trạng
+            delay(if (frame == count - 1) 1600L else 600L)
+            frame = (frame + 1) % count
         }
     }
 
-    LiquidGlassCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Radar mưa trực tiếp",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "$locationName • Zoom $zoom",
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 11.5.sp
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadarMiniIconBtn(onClick = { reloadNonce++ }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Tải lại", tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
-                    RadarMiniIconBtn(onClick = { showFullscreen = true }) {
-                        Icon(Icons.Rounded.Fullscreen, contentDescription = "Toàn màn hình", tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
-                }
-            }
+    val viewport: @Composable (Modifier) -> Unit = { m ->
+        RadarViewport(
+            bundle = bundle, frame = frame, loading = loading, failed = failed, zoom = zoom,
+            onZoom = { zoom = (zoom + it).coerceIn(RadarLoader.MIN_ZOOM, RadarLoader.MAX_ZOOM) },
+            onRetry = { reload++ }, modifier = m
+        )
+    }
+    val controls: @Composable () -> Unit = {
+        RadarControls(
+            frames = bundle?.frames.orEmpty(), frame = frame, playing = playing,
+            onTogglePlay = { playing = !playing },
+            onSeek = { playing = false; frame = it }
+        )
+    }
 
-            RadarViewport(
-                bundle = bundle,
-                frameIndex = frameIndex,
-                isLoading = isLoading,
-                errorMsg = errorMsg,
-                zoom = zoom,
-                onZoomIn = { if (zoom < 9) zoom++ },
-                onZoomOut = { if (zoom > 6) zoom-- },
-                onRetry = { reloadNonce++ },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(225.dp)
+    GlassCard(modifier = modifier.fillMaxWidth()) {
+        CardHeader("Radar mưa", icon = SolunaIcons.Radar) {
+            GlassIconButton(SolunaIcons.Fullscreen, "Xem toàn màn hình", onClick = { fullscreen = true }, size = 36.dp)
+        }
+        viewport(Modifier.fillMaxWidth().height(236.dp))
+        controls()
+        if (bundle?.isCovered == false) {
+            Text(
+                "Khu vực này nằm ngoài vùng phủ của radar. Bản đồ trống không có nghĩa là trời không mưa, hãy xem dự báo theo giờ.",
+                style = SolunaType.Label, color = SolunaColors.Warn
             )
-
-            // Playback & Timeline Controls
-            val frames = bundle?.frames ?: emptyList()
-            if (frames.isNotEmpty()) {
-                val curFrame = frames[frameIndex.coerceIn(0, frames.lastIndex)]
-                val dt = Instant.ofEpochSecond(curFrame.timeEpochSec).atZone(ZoneId.systemDefault())
-                val timeLbl = "%02d:%02d".format(dt.hour, dt.minute) + if (curFrame.isNowcast) " (Dự báo)" else ""
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF53CCF8))
-                            .clickable { isPlaying = !isPlaying },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Phát/Dừng",
-                            tint = Color(0xFF0A1931),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Slider(
-                        value = frameIndex.toFloat(),
-                        onValueChange = {
-                            isPlaying = false
-                            frameIndex = it.roundToInt().coerceIn(0, frames.lastIndex)
-                        },
-                        valueRange = 0f..(frames.lastIndex.coerceAtLeast(1)).toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8)),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = timeLbl,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            // Rain Intensity Color Legend
-            RainIntensityLegend()
         }
+        RainLegend()
+        Text("Bản đồ © OpenStreetMap, CARTO. Radar © RainViewer.", style = SolunaType.Caption, color = SolunaColors.TextFaint)
     }
 
-    if (showFullscreen) {
+    if (fullscreen) {
         Dialog(
-            onDismissRequest = { showFullscreen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            onDismissRequest = { fullscreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0C1628))
-                    .padding(16.dp)
+                    .background(SolunaColors.Ink)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Radar mưa • $locationName", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        RadarMiniIconBtn(onClick = { showFullscreen = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    RadarViewport(
-                        bundle = bundle,
-                        frameIndex = frameIndex,
-                        isLoading = isLoading,
-                        errorMsg = errorMsg,
-                        zoom = zoom,
-                        onZoomIn = { if (zoom < 9) zoom++ },
-                        onZoomOut = { if (zoom > 6) zoom-- },
-                        onRetry = { reloadNonce++ },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-
-                    val frames = bundle?.frames ?: emptyList()
-                    if (frames.isNotEmpty()) {
-                        val cur = frames[frameIndex.coerceIn(0, frames.lastIndex)]
-                        val dt = Instant.ofEpochSecond(cur.timeEpochSec).atZone(ZoneId.systemDefault())
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF53CCF8))
-                                    .clickable { isPlaying = !isPlaying },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color(0xFF0A1931)
-                                )
-                            }
-                            Slider(
-                                value = frameIndex.toFloat(),
-                                onValueChange = {
-                                    isPlaying = false
-                                    frameIndex = it.roundToInt().coerceIn(0, frames.lastIndex)
-                                },
-                                valueRange = 0f..(frames.lastIndex.coerceAtLeast(1)).toFloat(),
-                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8)),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "%02d:%02d".format(dt.hour, dt.minute),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    RainIntensityLegend()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Radar mưa", style = SolunaType.Screen, modifier = Modifier.weight(1f))
+                    GlassIconButton(SolunaIcons.Close, "Đóng", onClick = { fullscreen = false })
                 }
+                viewport(Modifier.fillMaxWidth().weight(1f))
+                controls()
+                RainLegend()
             }
         }
     }
@@ -471,131 +318,124 @@ fun RainRadarCard(
 
 @Composable
 private fun RadarViewport(
-    bundle: NativeRadarBundle?,
-    frameIndex: Int,
-    isLoading: Boolean,
-    errorMsg: String?,
+    bundle: RadarBundle?,
+    frame: Int,
+    loading: Boolean,
+    failed: Boolean,
     zoom: Int,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
+    onZoom: (Int) -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF10203A))
-    ) {
+    Box(modifier = modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF101B30))) {
         if (bundle != null) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cw = size.width
-                val ch = size.height
-                val side = maxOf(cw, ch) * 1.15f
-
-                // Center the user's exact lat/lon coordinate in the viewport
-                val drawLeft = (cw / 2f) - bundle.centerNormX * side
-                val drawTop = (ch / 2f) - bundle.centerNormY * side
-                val dstOffset = IntOffset(drawLeft.roundToInt(), drawTop.roundToInt())
-                val dstSize = IntSize(side.roundToInt(), side.roundToInt())
-
-                drawImage(image = bundle.baseMap, dstOffset = dstOffset, dstSize = dstSize)
-
-                val overlay = bundle.radarOverlays.getOrNull(frameIndex)
-                if (overlay != null) {
-                    drawImage(image = overlay, dstOffset = dstOffset, dstSize = dstSize, alpha = 0.72f)
-                }
-
-                // Glowing blue user location pin right at center
-                val center = Offset(cw / 2f, ch / 2f)
-                drawCircle(color = Color(0x5553CCF8), radius = 16.dp.toPx(), center = center)
-                drawCircle(color = Color.White, radius = 6.5.dp.toPx(), center = center)
-                drawCircle(color = Color(0xFF1D9BF0), radius = 4.5.dp.toPx(), center = center)
+            Canvas(Modifier.fillMaxSize()) {
+                val side = maxOf(size.width, size.height) * 1.1f
+                val offset = IntOffset(
+                    (size.width / 2f - bundle.markerX * side).roundToInt(),
+                    (size.height / 2f - bundle.markerY * side).roundToInt()
+                )
+                val dst = IntSize(side.roundToInt(), side.roundToInt())
+                drawImage(bundle.base, dstOffset = offset, dstSize = dst)
+                bundle.overlays.getOrNull(frame)?.let { drawImage(it, dstOffset = offset, dstSize = dst, alpha = 0.78f) }
+                val pin = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(Color.White.copy(alpha = 0.25f), 15.dp.toPx(), pin)
+                drawCircle(Color.White, 7.dp.toPx(), pin)
+                drawCircle(Color(0xFF2E7CE6), 4.8.dp.toPx(), pin)
             }
         }
-
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x550A1426)),
-                contentAlignment = Alignment.Center
+        when {
+            loading -> CircularProgressIndicator(
+                color = Color.White, strokeWidth = 2.5.dp,
+                modifier = Modifier.align(Alignment.Center).size(28.dp)
+            )
+            failed -> Column(
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(16.dp))
+                    .background(SolunaColors.Ink.copy(alpha = 0.7f)).clickable(onClick = onRetry).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CircularProgressIndicator(color = Color(0xFF53CCF8), strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
-            }
-        } else if (errorMsg != null && bundle == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(onClick = onRetry)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(errorMsg, color = Color.White.copy(alpha = 0.85f), fontSize = 12.5.sp)
+                Text("Chưa tải được bản đồ radar", style = SolunaType.Body)
+                Text("Chạm để thử lại", style = SolunaType.BodyStrong, color = SolunaColors.Solar)
             }
         }
-
-        // Zoom + / - Controls
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            RadarMiniIconBtn(onClick = onZoomIn, enabled = zoom < 9) {
-                Icon(Icons.Rounded.Add, contentDescription = "Phóng to", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-            RadarMiniIconBtn(onClick = onZoomOut, enabled = zoom > 6) {
-                Icon(Icons.Rounded.Remove, contentDescription = "Thu nhỏ", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+        Column(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
+            GlassIconButton(
+                SolunaIcons.Add, "Phóng to", onClick = { onZoom(1) },
+                enabled = zoom < RadarLoader.MAX_ZOOM, size = 38.dp
+            )
+            GlassIconButton(
+                SolunaIcons.Remove, "Thu nhỏ", onClick = { onZoom(-1) },
+                enabled = zoom > RadarLoader.MIN_ZOOM, size = 38.dp
+            )
         }
     }
 }
 
 @Composable
-private fun RadarMiniIconBtn(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    content: @Composable () -> Unit
+private fun RadarControls(
+    frames: List<RadarFrame>,
+    frame: Int,
+    playing: Boolean,
+    onTogglePlay: () -> Unit,
+    onSeek: (Int) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(Color(0xA60F1C34))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
+    if (frames.size < 2) return
+    val index = frame.coerceIn(0, frames.lastIndex)
+    val at = Instant.ofEpochSecond(frames[index].epochSec).atZone(ZoneId.systemDefault())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onTogglePlay),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (playing) SolunaIcons.Pause else SolunaIcons.Play,
+                contentDescription = if (playing) "Dừng" else "Phát diễn biến mưa",
+                tint = SolunaColors.Ink, modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Slider(
+            value = index.toFloat(),
+            onValueChange = { onSeek(it.roundToInt().coerceIn(0, frames.lastIndex)) },
+            valueRange = 0f..frames.lastIndex.toFloat(),
+            steps = (frames.size - 2).coerceAtLeast(0),
+            colors = solunaSliderColors(),
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text("%02d:%02d".format(at.hour, at.minute), style = SolunaType.BodyStrong)
     }
 }
 
 @Composable
-private fun RainIntensityLegend() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("Nhỏ", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
-        Spacer(Modifier.width(8.dp))
+fun solunaSliderColors() = SliderDefaults.colors(
+    thumbColor = Color.White,
+    activeTrackColor = Color.White,
+    inactiveTrackColor = Color.White.copy(alpha = 0.20f),
+    activeTickColor = SolunaColors.Ink.copy(alpha = 0.35f),
+    inactiveTickColor = Color.White.copy(alpha = 0.35f)
+)
+
+@Composable
+private fun RainLegend() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Nhỏ", style = SolunaType.Caption, color = SolunaColors.TextSoft)
         Box(
             modifier = Modifier
                 .weight(1f)
+                .padding(horizontal = 10.dp)
                 .height(6.dp)
-                .clip(RoundedCornerShape(99.dp))
+                .clip(PillShape)
                 .background(
+                    // Bảng màu "Universal Blue" của RainViewer
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0xFF60D5FF),
-                            Color(0xFF34D399),
-                            Color(0xFFFACC15),
-                            Color(0xFFFB923C),
-                            Color(0xFFEF4444)
+                            Color(0xFF88DDEE), Color(0xFF0099CC), Color(0xFF005588),
+                            Color(0xFFFFEE00), Color(0xFFFF9900), Color(0xFFFF4400), Color(0xFFC10000)
                         )
                     )
                 )
         )
-        Spacer(Modifier.width(8.dp))
-        Text("Mưa to / Dông", color = Color.White.copy(alpha = 0.72f), fontSize = 10.5.sp)
+        Text("Rất to", style = SolunaType.Caption, color = SolunaColors.TextSoft)
     }
 }

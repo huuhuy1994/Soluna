@@ -3,6 +3,7 @@ package com.soluna.weather.worker
 import android.content.ComponentName
 import android.content.Context
 import android.service.quicksettings.TileService
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -12,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.repository.WeatherRepository
 import com.soluna.weather.tile.SolunaQsTileService
@@ -25,33 +27,16 @@ class WeatherSyncWorker(
 
     override suspend fun doWork(): Result {
         val repo = WeatherRepository(applicationContext)
-        var settings = repo.getSettings()
         val force = inputData.getBoolean(KEY_FORCE, false)
 
-        val result = repo.refreshWeather(forceNetwork = force)
-        val snapshot = result.getOrNull() ?: repo.getSmartCachedWeather()
+        val outcome = repo.refreshWeather(forceNetwork = force)
+        syncCalendarIfEnabled(repo)
 
-        if (settings.googleCalendarSyncEnabled && GoogleCalendarSyncManager.hasCalendarPermissions(applicationContext)) {
-            runCatching {
-                val calRes = GoogleCalendarSyncManager.syncWithGoogleCalendar(
-                    context = applicationContext,
-                    calendarIds = settings.safeSelectedCalendarIds(),
-                    lunarEvents = settings.safeLunarEvents(),
-                    solarEvents = settings.safeSolarEvents(),
-                    pushLunarEvents = settings.googleCalendarPushLunar,
-                    pushSolarEvents = settings.isPushSolarEnabled(),
-                    pullUpcomingEvents = settings.googleCalendarPullEvents,
-                    filterKeyword = settings.safeCalendarFilterKeyword()
-                )
-                calRes.getOrNull()?.let { syncOut ->
-                    repo.storage.saveCachedGoogleEvents(syncOut.pulledEvents)
-                    syncOut.updatedLinkedSolarEvents?.let { reconciled ->
-                        settings = repo.updateSettings { it.copy(solarEvents = reconciled) }
-                    }
-                }
-            }
-        }
-
+        // Đọc lại sau khi tải xong: người dùng có thể đã đổi cài đặt trong lúc chờ mạng
+        val settings = repo.getSettings()
+        // Chuyển địa điểm trên widget đúng lúc đang tải: đừng ghi số liệu nơi cũ dưới tên nơi mới
+        val snapshot = outcome.snapshot?.takeIf { it.location.id == settings.currentLocation().id }
+            ?: repo.getSmartCachedWeather(settings)
         WidgetRenderer.updateAllWidgets(applicationContext, snapshot, settings)
         runCatching {
             TileService.requestListeningState(
@@ -63,11 +48,33 @@ class WeatherSyncWorker(
         if (snapshot != null) {
             NotificationHelper.evaluateMorningBrief(applicationContext, snapshot, settings, repo.storage)
             NotificationHelper.evaluateEarlyAlerts(applicationContext, snapshot, settings, repo.storage)
-            NotificationHelper.updateStatusBarTemperature(
-                applicationContext, snapshot, settings.statusBarTempEnabled
-            )
         }
-        return Result.success()
+        NotificationHelper.evaluateEventReminders(applicationContext, settings, repo.storage, catchUp = true)
+        NotificationHelper.updateStatusBarTemperature(applicationContext, snapshot, settings.statusBarTempEnabled)
+        SolunaAlarms.scheduleAll(applicationContext, settings)
+
+        // Mất mạng thoáng qua thì thử lại với thời gian giãn dần thay vì chờ tới chu kỳ sau
+        return if (outcome.error != null && runAttemptCount < 3) Result.retry() else Result.success()
+    }
+
+    private fun syncCalendarIfEnabled(repo: WeatherRepository) {
+        val settings = repo.getSettings()
+        if (!settings.googleCalendarSyncEnabled || !GoogleCalendarSyncManager.hasCalendarPermissions(applicationContext)) return
+        GoogleCalendarSyncManager.syncWithGoogleCalendar(
+            context = applicationContext,
+            calendarIds = settings.safeSelectedCalendarIds(),
+            lunarEvents = settings.safeLunarEvents(),
+            solarEvents = settings.safeSolarEvents(),
+            pushLunarEvents = settings.googleCalendarPushLunar,
+            pushSolarEvents = settings.isPushSolarEnabled(),
+            pullUpcomingEvents = settings.googleCalendarPullEvents,
+            filterKeyword = settings.safeCalendarFilterKeyword()
+        ).onSuccess { out ->
+            repo.storage.saveCachedGoogleEvents(out.pulledEvents)
+            out.updatedLinkedSolarEvents?.let { reconciled ->
+                repo.updateSettings { it.mergeSolarEvents(reconciled) }
+            }
+        }
     }
 
     companion object {
@@ -82,6 +89,7 @@ class WeatherSyncWorker(
                 .build()
             val req = PeriodicWorkRequestBuilder<WeatherSyncWorker>(safeMinutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC,
@@ -92,11 +100,13 @@ class WeatherSyncWorker(
 
         fun enqueueImmediate(context: Context, forceNetwork: Boolean = true) {
             val req = OneTimeWorkRequestBuilder<WeatherSyncWorker>()
-                .setInputData(androidx.work.workDataOf(KEY_FORCE to forceNetwork))
+                .setInputData(workDataOf(KEY_FORCE to forceNetwork))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_IMMEDIATE,
-                ExistingWorkPolicy.REPLACE,
+                // Yêu cầu tự động không được cắt ngang lần tải mà người dùng vừa bấm
+                if (forceNetwork) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 req
             )
         }

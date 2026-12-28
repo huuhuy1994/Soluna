@@ -28,14 +28,11 @@ object WallpaperGlassHelper {
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
 
         // Scale down to Binder-safe resolution (~<= 420 KB ARGB_8888) so Android/ColorOS never drops RemoteViews updates
-        val rawW = widthPx.coerceIn(160, 960)
-        val rawH = heightPx.coerceIn(80, 720)
-        val maxDim = 440f
-        val downScale = if (rawW > maxDim || rawH > maxDim) {
-            minOf(maxDim / rawW.toFloat(), maxDim / rawH.toFloat())
-        } else 1f
-        val w = (rawW * downScale).toInt().coerceAtLeast(80)
-        val h = (rawH * downScale).toInt().coerceAtLeast(48)
+        // Thu đều hai chiều theo cạnh dài, giữ nguyên tỉ lệ để bo góc không bị méo khi launcher kéo ảnh ra
+        val longest = maxOf(widthPx, heightPx).coerceAtLeast(1)
+        val downScale = minOf(1f, 440f / longest)
+        val w = (widthPx * downScale).toInt().coerceAtLeast(48)
+        val h = (heightPx * downScale).toInt().coerceAtLeast(32)
 
         // Pure Floating Text (0% frame background, tiny 8x8 transparent bitmap if no vignette needed)
         if (effectiveMode == GlassSurfaceMode.PURE_FLOATING) {

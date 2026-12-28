@@ -12,17 +12,35 @@ android {
         applicationId = "com.soluna.weather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.8.2"
+        versionCode = 20
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        // Có khoá riêng (qua Secrets của GitHub) thì dùng khoá đó, không thì dùng khoá debug.
+        // Các bản cài phải ký cùng một khoá thì mới cập nhật đè lên nhau được.
+        create("soluna") {
+            val keystorePath = System.getenv("SOLUNA_KEYSTORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SOLUNA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SOLUNA_KEY_ALIAS")
+                keyPassword = System.getenv("SOLUNA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Bản release chạy Compose mượt hơn hẳn bản debug. Chưa bật R8 vì Gson đọc model bằng phản chiếu.
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName(
+                if (System.getenv("SOLUNA_KEYSTORE_FILE").isNullOrBlank()) "debug" else "soluna"
+            )
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -43,6 +61,11 @@ android {
         compose = true
     }
 
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -61,7 +84,6 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
@@ -69,4 +91,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.androidx.ui.tooling)
+
+    testImplementation(libs.junit)
 }

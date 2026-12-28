@@ -5,6 +5,8 @@
     android:minHeight="180dp"
     android:targetCellWidth="5"
     android:targetCellHeight="3"
+    android:previewLayout="@layout/widget_soluna_5x3"
+    android:description="@string/widget_5x3_desc"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

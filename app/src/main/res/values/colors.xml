@@ -7,4 +7,5 @@
     <color name="soluna_frosted_end">#B9DCFF</color>
     <color name="soluna_white">#FFFFFFFF</color>
     <color name="soluna_text_secondary">#D9FFFFFF</color>
+    <color name="soluna_window">#FF0B1730</color>
 </resources>

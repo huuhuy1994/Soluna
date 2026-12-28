@@ -7,8 +7,13 @@ import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
+import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.coroutines.resume
 
 object LocationHelper {
 
@@ -39,6 +44,35 @@ object LocationHelper {
         return best
     }
 
+    /**
+     * Vị trí vừa biết (dưới 10 phút) thì dùng luôn; nếu không thì chủ động xin một lần định vị mới.
+     * Máy vừa khởi động hoặc vừa bật GPS thường chưa có "vị trí gần nhất", nên chỉ đọc bộ nhớ là không đủ.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun awaitCurrentLocation(context: Context, timeoutMs: Long = 12_000L): Location? {
+        if (!hasLocationPermission(context)) return null
+        val lastKnown = getBestKnownLocation(context)
+        if (lastKnown != null && System.currentTimeMillis() - lastKnown.time < 10 * 60 * 1000L) return lastKnown
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return lastKnown
+        val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+            .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+            ?: return lastKnown
+
+        val fresh = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val signal = CancellationSignal()
+                cont.invokeOnCancellation { signal.cancel() }
+                runCatching {
+                    LocationManagerCompat.getCurrentLocation(
+                        lm, provider, signal, ContextCompat.getMainExecutor(context)
+                    ) { location -> if (cont.isActive) cont.resume(location) }
+                }.onFailure { if (cont.isActive) cont.resume(null) }
+            }
+        }
+        return fresh ?: lastKnown
+    }
+
+    /** Gọi mạng đồng bộ, chỉ dùng ngoài luồng giao diện. */
     @Suppress("DEPRECATION")
     fun resolveLocationName(context: Context, lat: Double, lon: Double): String? {
         return runCatching {

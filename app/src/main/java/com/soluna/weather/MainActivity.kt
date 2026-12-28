@@ -4,14 +4,16 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,281 +23,292 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
+import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.ui.SolunaViewModel
 import com.soluna.weather.ui.components.FloatingGlassDock
-import com.soluna.weather.ui.components.LiveAtmosphericCanvas
+import com.soluna.weather.ui.components.SkyCanvas
+import com.soluna.weather.ui.components.StatusBanner
+import com.soluna.weather.ui.components.rememberNow
+import com.soluna.weather.ui.screens.CalendarActions
 import com.soluna.weather.ui.screens.LunarCalendarScreen
+import com.soluna.weather.ui.screens.SettingsActions
 import com.soluna.weather.ui.screens.SettingsScreen
+import com.soluna.weather.ui.screens.WeatherActions
 import com.soluna.weather.ui.screens.WeatherScreen
 import com.soluna.weather.ui.screens.WidgetStudioScreen
+import com.soluna.weather.ui.theme.SkyPalette
 import com.soluna.weather.ui.theme.SolunaTheme
-import com.soluna.weather.ui.theme.dynamicSkyColors
 import com.soluna.weather.widget.WidgetRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SolunaViewModel by viewModels()
-    private var tabRequest by mutableStateOf(0 to 0)
+
+    /** Tab được yêu cầu từ widget, lối tắt hoặc thông báo; số thứ hai đổi mỗi lần để nhận ra yêu cầu mới. */
+    private var tabRequest by mutableStateOf<Pair<Int, Int>?>(null)
+    private var resumeCount by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        handleIntentAction(intent)
+        // Nền luôn là bầu trời tối hoặc xanh đậm, nên biểu tượng hệ thống luôn để màu trắng
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        // Xoay máy tạo lại Activity với intent cũ; không xử lý lại để người dùng không bị đẩy về tab khác
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
-            SolunaTheme {
-                SolunaRoot(viewModel = viewModel, tabRequest = tabRequest)
-            }
+            SolunaTheme { SolunaRoot(viewModel, tabRequest, resumeCount) }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntentAction(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
-    private fun handleIntentAction(intent: Intent?) {
-        val nextNonce = tabRequest.second + 1
+    override fun onStart() {
+        super.onStart()
+        viewModel.onForeground()
+    }
+
+    /** Hộp thoại xin quyền chỉ tạm dừng app, không qua onStart, nên phải đếm ở đây thì danh sách quyền mới cập nhật. */
+    override fun onResume() {
+        super.onResume()
+        resumeCount++
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val nonce = (System.currentTimeMillis() and 0x7fffffff).toInt()
         when (intent?.action) {
             "com.soluna.weather.ACTION_SHORTCUT_REFRESH" -> {
-                tabRequest = 0 to nextNonce
-                viewModel.refreshWeather(force = true)
+                tabRequest = 0 to nonce
+                viewModel.refreshWeather()
             }
-            "com.soluna.weather.ACTION_SHORTCUT_LUNAR" -> {
-                tabRequest = 1 to nextNonce
-            }
-            "com.soluna.weather.ACTION_SHORTCUT_STUDIO" -> {
-                tabRequest = 2 to nextNonce
-            }
-            else -> {
-                val tab = intent?.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0) ?: 0
-                tabRequest = tab to nextNonce
+            "com.soluna.weather.ACTION_SHORTCUT_LUNAR" -> tabRequest = 1 to nonce
+            "com.soluna.weather.ACTION_SHORTCUT_STUDIO" -> tabRequest = 2 to nonce
+            else -> if (intent?.hasExtra(WidgetRenderer.EXTRA_OPEN_TAB) == true) {
+                tabRequest = intent.getIntExtra(WidgetRenderer.EXTRA_OPEN_TAB, 0).coerceIn(0, 3) to nonce
             }
         }
     }
 }
 
 @Composable
-private fun SolunaRoot(
-    viewModel: SolunaViewModel,
-    tabRequest: Pair<Int, Int>
-) {
+private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, resumeCount: Int) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsState()
-    var activeTab by rememberSaveable { mutableIntStateOf(tabRequest.first) }
+    val now by rememberNow(resumeCount)
+    var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var handledRequest by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(tabRequest) {
-        activeTab = tabRequest.first
-    }
-
-    LaunchedEffect(state.statusMessage) {
-        state.statusMessage?.let { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            viewModel.clearStatusMessage()
+        if (tabRequest != null && tabRequest.second != handledRequest) {
+            handledRequest = tabRequest.second
+            activeTab = tabRequest.first
         }
     }
+    LaunchedEffect(now) { viewModel.onMinuteTick() }
 
-    val locationPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms.values.any { it }) {
-            viewModel.detectGpsLocation()
-        }
+    // Nút Quay lại đưa về trang Thời tiết trước, rồi mới thoát
+    BackHandler(enabled = activeTab != 0) { activeTab = 0 }
+
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) viewModel.detectGpsLocation()
+        else viewModel.notify("Chưa có quyền vị trí. Bạn vẫn có thể tìm địa điểm theo tên.")
     }
-
-    val calendarPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms.values.all { it }) {
+    val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.isNotEmpty() && granted.values.all { it }) {
+            viewModel.updateSettings { it.copy(googleCalendarSyncEnabled = true) }
             viewModel.syncGoogleCalendarNow()
+        } else {
+            viewModel.notify("Chưa có quyền Lịch nên chưa thể đồng bộ với Google.")
         }
     }
-
-    val notifPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(viewModel.exportBackupJson().toByteArray(Charsets.UTF_8))
-                }
-                Toast.makeText(context, "Đã xuất file sao lưu Soluna!", Toast.LENGTH_SHORT).show()
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) viewModel.notify("Thông báo đang tắt. Bạn có thể bật lại trong Cài đặt của máy.")
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use {
+                        it.write(viewModel.exportBackupJson().toByteArray(Charsets.UTF_8))
+                    }
+                }.isSuccess
             }
+            viewModel.notify(if (saved) "Đã lưu bản sao lưu" else "Chưa ghi được tệp. Thử chọn thư mục khác.")
         }
     }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    val json = input.bufferedReader(Charsets.UTF_8).readText()
-                    viewModel.importBackupJson(json)
-                }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val json = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { it.bufferedReader(Charsets.UTF_8).readText() }
+                }.getOrNull()
             }
+            if (json != null) viewModel.importBackupJson(json) else viewModel.notify("Không đọc được tệp này.")
         }
     }
 
-    val wCode = state.weather?.weatherCode ?: 1
-    val wIsDay = state.weather?.isDay ?: true
-    val skyColors = dynamicSkyColors(weatherCode = wCode, isDay = wIsDay)
-    val skyBrush = Brush.verticalGradient(skyColors)
+    fun askLocation() = locationLauncher.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    )
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(skyBrush)
-    ) {
-        LiveAtmosphericCanvas(
-            weatherCode = wCode,
-            isDay = wIsDay,
-            windSpeedKmh = state.weather?.windSpeedKmh ?: 8.0,
+    fun askCalendar() = calendarLauncher.launch(
+        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+    )
+
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun syncCalendar() {
+        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
+            viewModel.updateSettings { if (it.googleCalendarSyncEnabled) it else it.copy(googleCalendarSyncEnabled = true) }
+            viewModel.syncGoogleCalendarNow()
+        } else {
+            askCalendar()
+        }
+    }
+
+    val weather = state.weather
+    val target = remember(weather, now) {
+        if (weather != null) {
+            val local = now.atZone(weather.zone()).toLocalDateTime()
+            SkyPalette.resolve(
+                weather.weatherCode, weather.isDay,
+                WeatherAnalyzer.sunProgress(weather.sunriseIso, weather.sunsetIso, local)
+            )
+        } else {
+            // Chưa có số liệu: đoán ngày hay đêm theo giờ máy để màn hình đầu tiên không lạc lõng
+            val hour = now.atZone(java.time.ZoneId.systemDefault()).hour
+            SkyPalette.resolve(3, hour in 6..17, null)
+        }
+    }
+    val skyTop by animateColorAsState(target.top, tween(900), label = "skyTop")
+    val skyMiddle by animateColorAsState(target.middle, tween(900), label = "skyMiddle")
+    val skyBottom by animateColorAsState(target.bottom, tween(900), label = "skyBottom")
+    val sky = target.copy(top = skyTop, middle = skyMiddle, bottom = skyBottom)
+
+    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(sky.colors))) {
+        SkyCanvas(
+            sky = target,
+            windSpeedKmh = weather?.windSpeedKmh ?: 8.0,
             enabled = state.settings.isLiveAtmosphereEnabled()
         )
 
+        // Giữ vị trí cuộn và trạng thái của từng tab khi chuyển qua lại
+        val stateHolder = rememberSaveableStateHolder()
         AnimatedContent(
             targetState = activeTab,
             transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(tween(240)) { it / 6 * direction } + fadeIn(tween(220)))
-                    .togetherWith(slideOutHorizontally(tween(200)) { -it / 6 * direction } + fadeOut(tween(160)))
+                (slideInHorizontally(tween(260)) { it / 8 * direction } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(200)) { -it / 8 * direction } + fadeOut(tween(140)))
             },
-            label = "solunaTabTransition"
+            label = "tab"
         ) { tab ->
-            when (tab) {
-                0 -> WeatherScreen(
-                    state = state,
-                    skyTopColor = skyColors.first(),
-                    onRefresh = { viewModel.refreshWeather(force = true) },
-                    onPrefetchAllLocations = viewModel::prefetchAllLocations,
-                    onSearchCities = viewModel::searchCities,
-                    onSelectLocation = viewModel::selectLocationIndex,
-                    onAddLocation = viewModel::addAndSelectLocation,
-                    onRemoveLocation = viewModel::removeLocation,
-                    onDetectGps = {
-                        locationPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
+            stateHolder.SaveableStateProvider(tab) {
+                when (tab) {
+                    0 -> WeatherScreen(
+                        state = state,
+                        sky = sky,
+                        now = now,
+                        actions = WeatherActions(
+                            onRefresh = viewModel::refreshWeather,
+                            onPrefetchAllLocations = viewModel::prefetchAllLocations,
+                            onSearchCities = viewModel::searchCities,
+                            onSelectLocation = viewModel::selectLocationIndex,
+                            onAddLocation = viewModel::addAndSelectLocation,
+                            onRemoveLocation = viewModel::removeLocation,
+                            onDetectGps = ::askLocation,
+                            onUpdateSettings = viewModel::updateSettings,
+                            onOpenLunarTab = { activeTab = 1 }
                         )
-                    },
-                    onUpdateSettings = viewModel::updateSettings,
-                    onOpenLunarTab = { activeTab = 1 }
-                )
+                    )
 
-                1 -> LunarCalendarScreen(
-                    events = state.settings.safeLunarEvents(),
-                    solarEvents = state.settings.safeSolarEvents(),
-                    showVietnameseSolarHolidays = state.settings.isSolarHolidaysShown(),
-                    weekStartsSunday = state.settings.weekStartsSunday,
-                    googleSyncEnabled = state.settings.googleCalendarSyncEnabled,
-                    googleUpcomingEvents = state.googleUpcomingEvents,
-                    isSyncingCalendar = state.isSyncingCalendar,
-                    onToggleShowSolarHolidays = { enabled ->
-                        viewModel.updateSettings { it.copy(showVietnameseSolarHolidays = enabled) }
-                    },
-                    onSyncGoogleCalendar = {
-                        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
-                            viewModel.syncGoogleCalendarNow()
-                        } else {
-                            calendarPermLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_CALENDAR,
-                                    Manifest.permission.WRITE_CALENDAR
-                                )
-                            )
-                        }
-                    },
-                    onImportGoogleAsSolar = viewModel::importGoogleEventAsSolar,
-                    onAddEvent = viewModel::addLunarEvent,
-                    onEditEvent = viewModel::updateLunarEvent,
-                    onDeleteEvent = viewModel::deleteLunarEvent,
-                    onAddSolarEvent = { title, day, month, year, recurring, allDay, hour, minute, remind, note ->
-                        viewModel.addSolarEvent(title, day, month, year, recurring, allDay, hour, minute, remind, note, null)
-                    },
-                    onEditSolarEvent = viewModel::updateSolarEvent,
-                    onDeleteSolarEvent = viewModel::deleteSolarEvent
-                )
-
-                2 -> WidgetStudioScreen(
-                    state = state,
-                    onUpdateStyle = viewModel::updateWidgetStyle,
-                    onApplyWidgets = viewModel::applyWidgetsNow
-                )
-
-                else -> SettingsScreen(
-                    settings = state.settings,
-                    googleCalendars = state.googleCalendars,
-                    isSyncingCalendar = state.isSyncingCalendar,
-                    onRefreshGoogleCalendars = viewModel::refreshGoogleCalendarState,
-                    onToggleGoogleCalendarId = viewModel::toggleSelectedGoogleCalendar,
-                    onCleanupSolunaGoogleEvents = viewModel::cleanupAllSolunaGoogleEvents,
-                    onSyncGoogleCalendarNow = {
-                        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
-                            viewModel.syncGoogleCalendarNow()
-                        } else {
-                            calendarPermLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_CALENDAR,
-                                    Manifest.permission.WRITE_CALENDAR
-                                )
-                            )
-                        }
-                    },
-                    onRequestCalendarPerm = {
-                        calendarPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.READ_CALENDAR,
-                                Manifest.permission.WRITE_CALENDAR
-                            )
+                    1 -> LunarCalendarScreen(
+                        state = state,
+                        now = now,
+                        actions = CalendarActions(
+                            onSyncGoogle = ::syncCalendar,
+                            onToggleHolidays = { on -> viewModel.updateSettings { it.copy(showVietnameseSolarHolidays = on) } },
+                            onImportGoogleAsSolar = viewModel::importGoogleEventAsSolar,
+                            onAddLunar = viewModel::addLunarEvent,
+                            onEditLunar = viewModel::updateLunarEvent,
+                            onDeleteLunar = viewModel::deleteLunarEvent,
+                            onAddSolar = { title, day, month, year, recurrence, allDay, hour, minute, remind, note ->
+                                viewModel.addSolarEvent(title, day, month, year, recurrence, allDay, hour, minute, remind, note, null)
+                            },
+                            onEditSolar = viewModel::updateSolarEvent,
+                            onDeleteSolar = viewModel::deleteSolarEvent
                         )
-                    },
-                    onUpdateSettings = viewModel::updateSettings,
-                    onRefreshWeather = { viewModel.refreshWeather(force = true) },
-                    onSwitchIcon = viewModel::switchAppIcon,
-                    onRequestLocationPerm = {
-                        locationPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
+                    )
+
+                    2 -> WidgetStudioScreen(
+                        state = state,
+                        onUpdateStyle = viewModel::updateWidgetStyle,
+                        onNotify = viewModel::notify
+                    )
+
+                    else -> SettingsScreen(
+                        state = state,
+                        resumeKey = resumeCount,
+                        actions = SettingsActions(
+                            onUpdateSettings = viewModel::updateSettings,
+                            onRefreshWeather = viewModel::refreshWeather,
+                            onSwitchIcon = viewModel::switchAppIcon,
+                            onSyncGoogle = ::syncCalendar,
+                            onRefreshGoogle = viewModel::refreshGoogleCalendarState,
+                            onToggleCalendar = viewModel::toggleSelectedGoogleCalendar,
+                            onCleanupGoogle = viewModel::cleanupAllSolunaGoogleEvents,
+                            onRequestLocation = ::askLocation,
+                            onRequestNotifications = ::askNotifications,
+                            onExportBackup = { exportLauncher.launch("soluna_backup.json") },
+                            onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                            onNotify = viewModel::notify
                         )
-                    },
-                    onRequestNotificationPerm = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    },
-                    onExportBackup = { exportLauncher.launch("soluna_backup.json") },
-                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) }
-                )
+                    )
+                }
             }
         }
 
         FloatingGlassDock(
             selectedIndex = activeTab,
             onSelect = { activeTab = it },
-            skyBottomColor = skyColors.last(),
+            sky = sky,
             modifier = Modifier.align(Alignment.BottomCenter)
+        )
+        StatusBanner(
+            message = state.statusMessage,
+            onShown = viewModel::clearStatusMessage,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
         )
     }
 }

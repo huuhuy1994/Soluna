@@ -11,6 +11,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -36,47 +37,88 @@ object WidgetRenderer {
     const val ACTION_TOGGLE_FORECAST_MODE = "com.soluna.weather.ACTION_TOGGLE_FORECAST_MODE"
     const val EXTRA_OPEN_TAB = "extra_open_tab"
 
+    /** Dài hơn một đêm yên lặng, để sáng dậy không thấy báo cũ oan. */
+    private const val OLD_DATA_MS = 8 * 3_600_000L
+
+    private val providers: List<Pair<Class<out BaseSolunaWidgetProvider>, WidgetSize>> = listOf(
+        SolunaWidget5x3Provider::class.java to WidgetSize.SIZE_5X3,
+        SolunaWidget4x3Provider::class.java to WidgetSize.SIZE_4X3,
+        SolunaWidget4x2Provider::class.java to WidgetSize.SIZE_4X2,
+        SolunaWidget2x2Provider::class.java to WidgetSize.SIZE_2X2,
+        SolunaWidget2x1Provider::class.java to WidgetSize.SIZE_2X1
+    )
+
+    private val renderLock = Any()
+
     fun updateAllWidgets(
         context: Context,
         snapshot: WeatherSnapshot?,
         settings: SolunaSettings,
         transientStatus: String? = null
     ) {
-        val mgr = AppWidgetManager.getInstance(context)
-        val providers = listOf(
-            SolunaWidget5x3Provider::class.java to WidgetSize.SIZE_5X3,
-            SolunaWidget4x3Provider::class.java to WidgetSize.SIZE_4X3,
-            SolunaWidget4x2Provider::class.java to WidgetSize.SIZE_4X2,
-            SolunaWidget2x2Provider::class.java to WidgetSize.SIZE_2X2,
-            SolunaWidget2x1Provider::class.java to WidgetSize.SIZE_2X1
-        )
-        for ((cls, size) in providers) {
-            val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
-            for (id in ids) {
-                runCatching {
-                    val rv = buildRemoteViews(context, size, snapshot, settings, cls, transientStatus)
-                    mgr.updateAppWidget(id, rv)
-                }
-            }
+        synchronized(renderLock) {
+            providers.forEach { (cls, size) -> updateWeatherProvider(context, cls, size, snapshot, settings, transientStatus) }
         }
         CalendarWidgetRenderer.updateAllCalendarWidgets(context, snapshot, settings)
     }
 
-    private fun setViewSizeDp(rv: RemoteViews, viewId: Int, widthDp: Float, heightDp: Float, density: Float) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            rv.setViewLayoutWidth(viewId, widthDp, TypedValue.COMPLEX_UNIT_DIP)
-            rv.setViewLayoutHeight(viewId, heightDp, TypedValue.COMPLEX_UNIT_DIP)
+    /** Chỉ vẽ lại các widget thuộc một loại. */
+    fun updateProvider(
+        context: Context,
+        providerClass: Class<out BaseSolunaWidgetProvider>,
+        snapshot: WeatherSnapshot?,
+        settings: SolunaSettings
+    ) {
+        val match = providers.firstOrNull { it.first == providerClass }
+        if (match != null) {
+            synchronized(renderLock) { updateWeatherProvider(context, match.first, match.second, snapshot, settings, null) }
         } else {
-            val wPx = (widthDp * density).roundToInt().coerceAtLeast(1)
-            val hPx = (heightDp * density).roundToInt().coerceAtLeast(1)
-            rv.setInt(viewId, "setMinimumWidth", wPx)
-            rv.setInt(viewId, "setMinimumHeight", hPx)
+            CalendarWidgetRenderer.updateProvider(context, providerClass, snapshot, settings)
         }
     }
 
-    private fun setTopMarginDp(rv: RemoteViews, viewId: Int, topDp: Int, density: Float) {
-        val topPx = (topDp * density).roundToInt().coerceAtLeast(0)
-        rv.setViewPadding(viewId, 0, topPx, 0, 0)
+    private fun updateWeatherProvider(
+        context: Context,
+        cls: Class<out BaseSolunaWidgetProvider>,
+        size: WidgetSize,
+        snapshot: WeatherSnapshot?,
+        settings: SolunaSettings,
+        transientStatus: String?
+    ) {
+        val mgr = AppWidgetManager.getInstance(context) ?: return
+        for (id in mgr.getAppWidgetIds(ComponentName(context, cls))) {
+            runCatching {
+                val rv = buildRemoteViews(
+                    context, size, snapshot, settings, cls, transientStatus, actualSizePx(context, mgr, id)
+                )
+                mgr.updateAppWidget(id, rv)
+            }.onFailure { Log.w("Soluna", "Không vẽ được widget $size", it) }
+        }
+    }
+
+    /** Kích thước thật của widget trên màn hình chính (dọc), hoặc null nếu launcher chưa báo. */
+    fun actualSizePx(context: Context, mgr: AppWidgetManager, id: Int): Pair<Int, Int>? {
+        val options = mgr.getAppWidgetOptions(id) ?: return null
+        val wDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val hDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        if (wDp <= 0 || hDp <= 0) return null
+        val density = context.resources.displayMetrics.density
+        return (wDp * density).roundToInt() to (hDp * density).roundToInt()
+    }
+
+    /** Trước Android 12, RemoteViews không đổi được kích thước view; khi đó giữ cỡ khai báo trong layout. */
+    private fun setViewSizeDp(rv: RemoteViews, viewId: Int, widthDp: Float, heightDp: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setViewLayoutWidth(viewId, widthDp, TypedValue.COMPLEX_UNIT_DIP)
+            rv.setViewLayoutHeight(viewId, heightDp, TypedValue.COMPLEX_UNIT_DIP)
+        }
+    }
+
+    /** Dùng lề thật thay cho padding: padding ghi đè cả lề trong hai bên và làm khay dự báo dính mép. */
+    private fun setTopMarginDp(rv: RemoteViews, viewId: Int, topDp: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_TOP, topDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+        }
     }
 
     enum class WidgetSize { SIZE_5X3, SIZE_4X3, SIZE_4X2, SIZE_2X2, SIZE_2X1 }
@@ -87,7 +129,8 @@ object WidgetRenderer {
         rawSnapshot: WeatherSnapshot?,
         settings: SolunaSettings,
         providerClass: Class<*>,
-        transientStatus: String? = null
+        transientStatus: String? = null,
+        actualSizePx: Pair<Int, Int>? = null
     ): RemoteViews {
         val layoutId = when (size) {
             WidgetSize.SIZE_5X3 -> R.layout.widget_soluna_5x3
@@ -100,8 +143,8 @@ object WidgetRenderer {
         val snapshot = rawSnapshot?.let { WeatherAnalyzer.resolveLiveSnapshot(it) }
         val today = LocalDate.now()
         val lunar = LunarCalendarEngine.convertSolarToLunar(today)
-        val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 3).firstOrNull()
-        val upcomingSolarEv = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 3).firstOrNull()
+        val upcomingEvent = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 7).firstOrNull()
+        val upcomingSolarEv = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 7).firstOrNull()
 
         val style = settings.safeWidgetStyle()
         val isMultiTier = size == WidgetSize.SIZE_5X3 || size == WidgetSize.SIZE_4X3
@@ -113,9 +156,8 @@ object WidgetRenderer {
         val wScale = balanced.weatherScale
         val mScale = balanced.metaScale
         val fScale = balanced.forecastScale
-        val density = context.resources.displayMetrics.density
 
-        val code = snapshot?.weatherCode ?: 1
+        val code = snapshot?.weatherCode ?: 3
         val isDay = snapshot?.isDay ?: true
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
         val isLightSurface = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
@@ -135,7 +177,7 @@ object WidgetRenderer {
             WidgetSize.SIZE_2X1 -> Triple(480, 150, true)
         }
         val glassBmp = WallpaperGlassHelper.renderLiquidGlassBitmap(
-            context, bgW, bgH, style, code, isDay, isCapsule
+            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, isCapsule
         )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
@@ -175,23 +217,26 @@ object WidgetRenderer {
 
         val tempText = snapshot?.let { "${it.currentTemp.roundToInt()}°" } ?: "--°"
         val locName = snapshot?.location?.name ?: settings.currentLocation().name
-        val desc = WeatherAnalyzer.weatherCodeToDescription(code)
+        val desc = if (snapshot != null) WeatherAnalyzer.weatherCodeToDescription(code, isDay) else "Chưa có dữ liệu"
         val iconRes = WeatherAnalyzer.weatherCodeToDrawable(code, isDay)
-        val aqiVal = snapshot?.airQuality?.usAqi ?: 42
+        // Không có số liệu thì để trống, không điền một con số AQI bịa
+        val hasAqi = snapshot?.airQuality?.isAvailable() == true
+        val aqiVal = snapshot?.airQuality?.usAqi ?: -1
         val (_, aqiColorLong) = WeatherAnalyzer.aqiLabelAndColor(aqiVal)
         val aqiColorInt = aqiColorLong.toInt()
 
         val pickSolarBadge = upcomingSolarEv != null &&
             upcomingSolarEv.daysRemaining <= upcomingSolarEv.event.remindDaysBefore &&
             (upcomingEvent == null || upcomingSolarEv.daysRemaining <= upcomingEvent.daysRemaining)
-        val isSpecialLunar = lunar.isSpecialDay() || upcomingEvent != null || pickSolarBadge
+        val pickLunarBadge = upcomingEvent != null && upcomingEvent.daysRemaining <= upcomingEvent.event.remindDaysBefore
+        val isSpecialLunar = lunar.isSpecialDay() || pickLunarBadge || pickSolarBadge
         val lunarRaw = when {
             pickSolarBadge && upcomingSolarEv != null && upcomingSolarEv.daysRemaining == 0 -> upcomingSolarEv.event.title
             pickSolarBadge && upcomingSolarEv != null ->
-                "Còn ${upcomingSolarEv.daysRemaining}n · ${upcomingSolarEv.event.title}"
+                "${upcomingSolarEv.daysRemaining} ngày · ${upcomingSolarEv.event.title}"
             upcomingEvent != null && upcomingEvent.daysRemaining == 0 -> upcomingEvent.event.title
             upcomingEvent != null && upcomingEvent.daysRemaining <= upcomingEvent.event.remindDaysBefore ->
-                "Còn ${upcomingEvent.daysRemaining}n · ${upcomingEvent.event.title}"
+                "${upcomingEvent.daysRemaining} ngày · ${upcomingEvent.event.title}"
             lunar.holidayName != null -> lunar.shortLabel()
             lunar.day == 1 -> "Mùng 1 · ${lunar.shortLabel()}"
             lunar.day == 15 -> "Rằm · ${lunar.shortLabel()}"
@@ -203,9 +248,7 @@ object WidgetRenderer {
             }
         } else lunarRaw
 
-        val weekday = when (today.dayOfWeek.value) {
-            1 -> "Th 2"; 2 -> "Th 3"; 3 -> "Th 4"; 4 -> "Th 5"; 5 -> "Th 6"; 6 -> "Th 7"; else -> "CN"
-        }
+        val weekday = WeatherAnalyzer.shortWeekday(today.dayOfWeek.value)
         val gregDate = "$weekday, ${today.dayOfMonth}/${today.monthValue}"
 
         rv.setImageViewResource(R.id.iv_weather_icon, iconRes)
@@ -223,9 +266,9 @@ object WidgetRenderer {
                 val baseRefreshDp = if (size == WidgetSize.SIZE_5X3) 30f else 28f
 
                 rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, baseTempSp * wScale)
-                setViewSizeDp(rv, R.id.iv_weather_icon, baseHeroIconDp * wScale, baseHeroIconDp * wScale, density)
-                setViewSizeDp(rv, R.id.btn_refresh, baseRefreshDp * wScale, baseRefreshDp * wScale, density)
-                setViewSizeDp(rv, R.id.iv_pin_icon, basePinDp * mScale, basePinDp * mScale, density)
+                setViewSizeDp(rv, R.id.iv_weather_icon, baseHeroIconDp * wScale, baseHeroIconDp * wScale)
+                setViewSizeDp(rv, R.id.btn_refresh, baseRefreshDp * wScale, baseRefreshDp * wScale)
+                setViewSizeDp(rv, R.id.iv_pin_icon, basePinDp * mScale, basePinDp * mScale)
 
                 rv.setViewVisibility(R.id.tv_gregorian_date, View.VISIBLE)
                 rv.setTextViewText(R.id.tv_gregorian_date, gregDate)
@@ -249,6 +292,9 @@ object WidgetRenderer {
                 rv.setImageViewResource(R.id.iv_pin_icon, if (isLightSurface) R.drawable.ic_pin_mono_dark else R.drawable.ic_pin_mono)
                 val locLine = when {
                     transientStatus != null -> "$locName · $transientStatus"
+                    // Mất mạng lâu: nói rõ thay vì để người xem tưởng là số liệu vừa lấy
+                    snapshot != null && snapshot.ageMillis() > OLD_DATA_MS ->
+                        "$locName · Cũ ${snapshot.ageMillis() / 3_600_000L} giờ"
                     snapshot != null && style.showYesterdayDiff -> {
                         val arrow = WeatherAnalyzer.yesterdayShortArrow(snapshot.currentTemp, snapshot.yesterdaySameHourTemp)
                         if (arrow != null) "$locName · $arrow" else locName
@@ -277,7 +323,7 @@ object WidgetRenderer {
                         else -> R.drawable.bg_aqi_pill
                     }
                 )
-                rv.setViewVisibility(R.id.tv_aqi_badge, if (style.showAqiBadge) View.VISIBLE else View.GONE)
+                rv.setViewVisibility(R.id.tv_aqi_badge, if (style.showAqiBadge && hasAqi) View.VISIBLE else View.GONE)
 
                 val secondaryPillText = if (snapshot != null) {
                     val nom = WeatherAnalyzer.analyzeNomAm(snapshot.currentTemp, snapshot.humidity, snapshot.dewPoint)
@@ -315,8 +361,8 @@ object WidgetRenderer {
                 )
 
                 if (isMultiTier) {
-                    setTopMarginDp(rv, R.id.zone_commute_row, balanced.tierGapDp, density)
-                    setTopMarginDp(rv, R.id.zone_forecast_dock, balanced.tierGapDp, density)
+                    setTopMarginDp(rv, R.id.zone_commute_row, balanced.tierGapDp)
+                    setTopMarginDp(rv, R.id.zone_forecast_dock, balanced.tierGapDp)
 
                     rv.setViewVisibility(R.id.zone_commute_row, if (hasCommute) View.VISIBLE else View.GONE)
 
@@ -403,7 +449,7 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, if (idx == 0) "Hiện tại" else shortHour)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay))
-                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp, density)
+                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp)
                                     rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
                                     rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 15.0f * fScale)
                                     rv.setTextViewTextSize(pair.second, TypedValue.COMPLEX_UNIT_SP, 11.0f * fScale)
@@ -422,7 +468,7 @@ object WidgetRenderer {
                                     rv.setTextViewText(tId, shortDay)
                                     rv.setTextColor(tId, if (idx == 0) primaryInk else mutedInk)
                                     rv.setImageViewResource(iId, WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true))
-                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp, density)
+                                    setViewSizeDp(rv, iId, slotIconDp, slotIconDp)
                                     rv.setTextViewTextSize(tId, TypedValue.COMPLEX_UNIT_SP, 11.5f * fScale)
                                     rv.setTextViewTextSize(pair.first, TypedValue.COMPLEX_UNIT_SP, 14.2f * fScale)
                                     rv.setTextViewTextSize(pair.second, TypedValue.COMPLEX_UNIT_SP, 11.0f * fScale)
@@ -441,22 +487,25 @@ object WidgetRenderer {
 
             WidgetSize.SIZE_2X2 -> {
                 rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 32f * wScale)
-                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale, density)
+                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale)
                 rv.setTextViewText(R.id.tv_location, locName)
                 rv.setTextColor(R.id.tv_location, primaryInk)
                 rv.setTextViewTextSize(R.id.tv_location, TypedValue.COMPLEX_UNIT_SP, 12f * mScale)
-                rv.setTextViewText(R.id.tv_lunar_badge, "${lunar.shortLabel()} · AQI $aqiVal")
+                rv.setTextViewText(
+                    R.id.tv_lunar_badge,
+                    if (hasAqi && style.showAqiBadge) "${lunar.shortLabel()} · AQI $aqiVal" else lunar.shortLabel()
+                )
                 rv.setTextColor(R.id.tv_lunar_badge, secondaryInk)
                 rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
             }
 
             WidgetSize.SIZE_2X1 -> {
                 rv.setTextViewTextSize(R.id.tv_temp, TypedValue.COMPLEX_UNIT_SP, 23f * wScale)
-                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale, density)
+                setViewSizeDp(rv, R.id.iv_weather_icon, 28f * wScale, 28f * wScale)
                 rv.setTextViewText(R.id.tv_lunar_badge, lunarStyled)
                 rv.setTextColor(R.id.tv_lunar_badge, primaryInk)
                 rv.setTextViewTextSize(R.id.tv_lunar_badge, TypedValue.COMPLEX_UNIT_SP, 12f * mScale)
-                rv.setTextViewText(R.id.tv_aqi_badge, "● AQI $aqiVal · $locName")
+                rv.setTextViewText(R.id.tv_aqi_badge, if (hasAqi && style.showAqiBadge) "● AQI $aqiVal" else locName)
                 rv.setTextColor(R.id.tv_aqi_badge, if (aqiVal > 50 && !isLightSurface) aqiColorInt else secondaryInk)
                 rv.setTextViewTextSize(R.id.tv_aqi_badge, TypedValue.COMPLEX_UNIT_SP, 10.5f * mScale)
             }
@@ -488,8 +537,14 @@ object WidgetRenderer {
             advice.isWarning -> Color.parseColor("#FDE047")
             else -> Color.parseColor("#6EE7B7")
         }
-        val suffix = if (advice.isWarning) " ${advice.badge}" else ""
-        val text = "● ${advice.slotLabel} · ${advice.rainProbability}%$suffix"
+        // Ô này chỉ rộng nửa widget: ngày mai thì bỏ giờ, và chỉ giữ một cảnh báo ngắn
+        val status = when {
+            advice.rainProbability >= 55 -> "Áo mưa"
+            !advice.isWarning || advice.rainProbability >= 35 -> "Mưa ${advice.rainProbability}%"
+            else -> advice.badge
+        }
+        val label = if (advice.isTomorrow) advice.slotLabel.substringBefore(" ") + " mai" else advice.slotLabel
+        val text = "● $label · $status"
         return SpannableString(text).apply {
             setSpan(ForegroundColorSpan(dotColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }

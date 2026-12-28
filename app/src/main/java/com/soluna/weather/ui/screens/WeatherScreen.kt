@@ -1,17 +1,12 @@
 package com.soluna.weather.ui.screens
 
-import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,820 +16,484 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddLocationAlt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.soluna.weather.data.model.CommuteAdvice
+import com.soluna.weather.data.model.LifestyleIndex
+import com.soluna.weather.data.model.LifestyleKind
+import com.soluna.weather.data.model.LunarDate
 import com.soluna.weather.data.model.SavedLocation
 import com.soluna.weather.data.model.SolunaSettings
+import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.ui.SolunaUiState
-import com.soluna.weather.ui.components.HapticSplineChart
-import com.soluna.weather.ui.components.LiquidGlassCard
-import com.soluna.weather.ui.components.SunMoonArcCard
-import com.soluna.weather.ui.components.glassShimmer
-import com.soluna.weather.ui.components.solunaGlassTextFieldColors
+import com.soluna.weather.ui.components.ButtonTone
+import com.soluna.weather.ui.components.CardHeader
+import com.soluna.weather.ui.components.CelestialHero
+import com.soluna.weather.ui.components.ChoiceChip
+import com.soluna.weather.ui.components.DailyForecastCard
+import com.soluna.weather.ui.components.GlassCard
+import com.soluna.weather.ui.components.GlassIconButton
+import com.soluna.weather.ui.components.HourlyForecastCard
+import com.soluna.weather.ui.components.MetricGrid
+import com.soluna.weather.ui.components.MoonDisc
+import com.soluna.weather.ui.components.PillShape
+import com.soluna.weather.ui.components.RainRadarCard
+import com.soluna.weather.ui.components.RowIcon
+import com.soluna.weather.ui.components.SolunaButton
+import com.soluna.weather.ui.components.SolunaTimePicker
+import com.soluna.weather.ui.components.bleed
+import com.soluna.weather.ui.components.insetGlass
+import com.soluna.weather.ui.components.liquidGlass
+import com.soluna.weather.ui.icons.SolunaIcons
+import com.soluna.weather.ui.theme.SkyState
+import com.soluna.weather.ui.theme.SolunaColors
+import com.soluna.weather.ui.theme.SolunaType
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
+
+class WeatherActions(
+    val onRefresh: () -> Unit,
+    val onPrefetchAllLocations: () -> Unit,
+    val onSearchCities: (String) -> Unit,
+    val onSelectLocation: (Int) -> Unit,
+    val onAddLocation: (SavedLocation) -> Unit,
+    val onRemoveLocation: (Int) -> Unit,
+    val onDetectGps: () -> Unit,
+    val onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
+    val onOpenLunarTab: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeatherScreen(
     state: SolunaUiState,
-    skyTopColor: Color = Color(0xFF14254D),
-    onRefresh: () -> Unit,
-    onPrefetchAllLocations: () -> Unit,
-    onSearchCities: (String) -> Unit,
-    onSelectLocation: (Int) -> Unit,
-    onAddLocation: (SavedLocation) -> Unit,
-    onRemoveLocation: (Int) -> Unit,
-    onDetectGps: () -> Unit,
-    onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
-    onOpenLunarTab: () -> Unit
+    sky: SkyState,
+    now: Instant,
+    actions: WeatherActions
 ) {
-    val context = LocalContext.current
     val weather = state.weather
-    val today = remember { LocalDate.now() }
-    val lunarToday = remember(today) { LunarCalendarEngine.convertSolarToLunar(today) }
-    val upcomingEvents = remember(today, state.settings.safeLunarEvents()) {
-        LunarCalendarEngine.findUpcomingLunarEvents(today, state.settings.safeLunarEvents(), 7)
-    }
-    val upcomingSolarEvents = remember(today, state.settings.safeSolarEvents()) {
-        LunarCalendarEngine.findUpcomingSolarEvents(today, state.settings.safeSolarEvents(), 7)
-    }
-
+    val settings = state.settings
+    // Ngày Âm theo lịch của máy; giờ trên vòm trời theo địa điểm đang xem
+    val today = now.atZone(ZoneId.systemDefault()).toLocalDate()
+    val lunar = remember(today) { LunarCalendarEngine.convertSolarToLunar(today) }
     val listState = rememberLazyListState()
-    val showCollapsedHeader by remember {
-        derivedStateOf { listState.firstVisibleItemIndex >= 2 }
-    }
-
-    var showLocationDialog by remember { mutableStateOf(false) }
-    var expandedDayIndex by remember { mutableIntStateOf(-1) }
-
-    fun pickCommuteTime(isMorning: Boolean) {
-        val h = if (isMorning) state.settings.morningCommuteHour else state.settings.eveningCommuteHour
-        val m = if (isMorning) state.settings.morningCommuteMinute else state.settings.eveningCommuteMinute
-        TimePickerDialog(context, { _, pickedH, pickedM ->
-            onUpdateSettings { s ->
-                if (isMorning) s.copy(morningCommuteHour = pickedH, morningCommuteMinute = pickedM)
-                else s.copy(eveningCommuteHour = pickedH, eveningCommuteMinute = pickedM)
-            }
-        }, h, m, true).show()
-    }
-
-    val updatedText = remember(weather?.fetchedAtMillis, state.isOfflineFallback) {
-        if (weather == null) ""
-        else {
-            val dt = Instant.ofEpochMilli(weather.fetchedAtMillis).atZone(ZoneId.systemDefault())
-            val hhmm = "%02d:%02d".format(dt.hour, dt.minute)
-            if (state.isOfflineFallback) "Ngoại tuyến ($hhmm)" else "Cập nhật $hhmm"
-        }
-    }
+    val showCompactHeader by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+    var showLocations by rememberSaveable { mutableStateOf(false) }
+    var editingCommute by remember { mutableStateOf<Boolean?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         PullToRefreshBox(
-            isRefreshing = state.isLoading,
-            onRefresh = onRefresh,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
+            isRefreshing = state.isLoading && weather != null,
+            onRefresh = actions.onRefresh,
+            modifier = Modifier.fillMaxSize().statusBarsPadding()
         ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 124.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).clickable { showLocationDialog = true }) {
-                            Text(
-                                text = "Soluna${if (updatedText.isNotBlank()) " · $updatedText" else ""}",
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${state.settings.currentLocation().name} ▾",
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${lunarToday.shortLabel()} · Năm ${lunarToday.canChiYear}",
-                                color = Color.White.copy(alpha = 0.86f),
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { onOpenLunarTab() }
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { showLocationDialog = true }) {
-                                Icon(Icons.Rounded.AddLocationAlt, contentDescription = "Địa điểm", tint = Color.White)
-                            }
-                            IconButton(onClick = onRefresh) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới", tint = Color.White)
-                            }
-                        }
-                    }
+                item(key = "header") {
+                    ScreenTop(state, now, onOpenLocations = { showLocations = true }, onRefresh = actions.onRefresh)
                 }
 
-                if (state.settings.safeLocations().size > 1) {
-                    item {
-                        val locs = state.settings.safeLocations()
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(locs.indices.toList()) { idx ->
-                                val loc = locs[idx]
-                                val selected = idx == state.settings.activeLocationIndex
-                                val cachedTemp = state.locationSnapshots[loc.id]?.currentTemp?.roundToInt()
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(
-                                            if (selected) Color.White.copy(alpha = 0.32f)
-                                            else Color.White.copy(alpha = 0.14f)
-                                        )
-                                        .clickable { onSelectLocation(idx) }
-                                        .padding(horizontal = 13.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (cachedTemp != null) "${loc.name} · ${cachedTemp}°" else loc.name,
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                            }
+                item(key = "hero") {
+                    val locations = settings.safeLocations()
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (locations.size > 1) {
+                            LocationChips(state, onSelect = actions.onSelectLocation)
                         }
-                    }
-                }
-
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val tempDisplay = weather?.let { "${it.currentTemp.roundToInt()}°" } ?: "--°"
-                        val desc = weather?.let { WeatherAnalyzer.weatherCodeToDescription(it.weatherCode) } ?: "Đang tải..."
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (weather != null) {
-                                Image(
-                                    painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
-                                    contentDescription = desc,
-                                    modifier = Modifier.size(54.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(
-                                text = tempDisplay,
-                                color = Color.White,
-                                fontSize = 80.sp,
-                                fontWeight = FontWeight.ExtraLight
-                            )
-                        }
-                        Text(
-                            text = desc,
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (weather != null) {
-                            Spacer(Modifier.height(3.dp))
-                            val diff = WeatherAnalyzer.yesterdayDiffText(weather.currentTemp, weather.yesterdaySameHourTemp)
-                            Text(
-                                text = "Cảm nhận ${weather.feelsLike.roundToInt()}° · C:${weather.tempMaxToday.roundToInt()}° T:${weather.tempMinToday.roundToInt()}° · $diff",
-                                color = Color.White.copy(alpha = 0.86f),
-                                fontSize = 12.5.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-                            LiquidGlassCard(
-                                modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading),
-                                cornerRadius = 20.dp,
-                                fillAlpha = 0.15f,
-                                contentPadding = 12.dp
-                            ) {
-                                Text(
-                                    text = WeatherAnalyzer.buildSmartDailyBrief(weather, lunarToday),
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        val upLunar = upcomingEvents.firstOrNull()
-                        val upSolar = upcomingSolarEvents.firstOrNull()
-                        val showSolarFirst = upSolar != null && (upLunar == null || upSolar.daysRemaining <= upLunar.daysRemaining)
-                        if (showSolarFirst && upSolar != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0x3D53CCF8))
-                                    .clickable { onOpenLunarTab() }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                val countdown = if (upSolar.daysRemaining == 0) "Hôm nay" else "Còn ${upSolar.daysRemaining} ngày"
-                                Text(
-                                    text = "$countdown: ${upSolar.event.title} (${upSolar.event.day}/${upSolar.event.month})",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        } else if (upLunar != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0x40FFD45A))
-                                    .clickable { onOpenLunarTab() }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                val countdown = if (upLunar.daysRemaining == 0) "Hôm nay" else "Còn ${upLunar.daysRemaining} ngày"
-                                Text(
-                                    text = "$countdown: ${upLunar.event.title} (${upLunar.event.lunarDay}/${upLunar.event.lunarMonth} ÂL)",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (weather != null) {
-                    if (state.settings.isCommuteEnabled()) {
-                        item {
-                            val commutes = WeatherAnalyzer.buildCommuteAdvices(weather, state.settings)
-                            LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Khung giờ ra đường", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Chạm để đổi giờ", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        commutes.forEachIndexed { idx, slot ->
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(
-                                                        if (slot.isWarning) Color(0x36FB923C)
-                                                        else Color.White.copy(alpha = 0.13f)
-                                                    )
-                                                    .clickable { pickCommuteTime(idx == 0) }
-                                                    .padding(11.dp)
-                                            ) {
-                                                Text(slot.slotLabel, color = Color.White.copy(alpha = 0.80f), fontSize = 11.5.sp)
-                                                Text(
-                                                    text = "${slot.temp.roundToInt()}° · Mưa ${slot.rainProbability}%",
-                                                    color = Color.White,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = slot.badge,
-                                                    color = if (slot.isWarning) Color(0xFFFFE082) else Color(0xFF9BFFB8),
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        HapticSplineChart(
-                            hourly = WeatherAnalyzer.nextHourlyItems(weather, 24),
-                            windUnitMs = state.settings.windUnitMs,
+                        CelestialHero(
+                            weather = weather,
+                            lunar = lunar,
+                            now = now.atZone(weather?.zone() ?: ZoneId.systemDefault()).toLocalDateTime(),
                             isLoading = state.isLoading
                         )
                     }
+                }
 
-                    // Compact 2x2 Bento Metrics Grid
-                    item {
-                        val (aqiLabel, aqiColor) = WeatherAnalyzer.aqiLabelAndColor(weather.airQuality.usAqi)
-                        val nom = WeatherAnalyzer.analyzeNomAm(weather.currentTemp, weather.humidity, weather.dewPoint)
+                if (weather == null) {
+                    item(key = "empty") { EmptyWeather(state.isLoading, actions.onRefresh) }
+                } else {
+                    item(key = "brief") { BriefCard(weather, lunar) }
+                }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("Không khí (AQI)", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color(aqiColor)))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("${weather.airQuality.usAqi} · $aqiLabel", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        Text("PM2.5: ${weather.airQuality.pm25.roundToInt()} µg/m³", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                    }
-                                }
-
-                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("Độ ẩm & Nồm ẩm", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
-                                        Text(
-                                            text = "${weather.humidity}% · ${nom.levelLabel}",
-                                            color = if (nom.isNomAmRisk) Color(0xFFFFD86B) else Color.White,
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text("Điểm sương ${weather.dewPoint.roundToInt()}°C", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                    }
-                                }
-                            }
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("Chỉ số tia UV", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
-                                        Text("UV ${weather.uvIndex.roundToInt()} · ${WeatherAnalyzer.uvLabel(weather.uvIndex)}", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text(if (weather.uvIndex >= 6.0) "Nên che nắng khi ra ngoài" else "Mức an toàn", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                    }
-                                }
-
-                                LiquidGlassCard(modifier = Modifier.weight(1f).glassShimmer(state.isLoading), cornerRadius = 22.dp, contentPadding = 13.dp) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("Gió & Tầm nhìn", color = Color.White.copy(alpha = 0.74f), fontSize = 11.5.sp)
-                                        Text(WeatherAnalyzer.formatWind(weather.windSpeedKmh, state.settings.windUnitMs), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text("Tầm nhìn ${weather.visibilityKm.roundToInt()} km", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        val indices = WeatherAnalyzer.buildLifestyleIndices(weather, state.settings.windUnitMs)
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Gợi ý đời sống", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                                indices.forEach { idx ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = 0.10f))
-                                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(idx.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(idx.advice, color = Color.White.copy(alpha = 0.76f), fontSize = 11.5.sp)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = idx.level,
-                                            color = if (idx.isAlert) Color(0xFFFFD86B) else Color(0xFF9BFFB8),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        val weekMin = weather.daily7d.minOfOrNull { it.tempMin } ?: 10.0
-                        val weekMax = weather.daily7d.maxOfOrNull { it.tempMax } ?: 35.0
-                        val weekSpan = (weekMax - weekMin).coerceAtLeast(1.0)
-                        val isoFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
-
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().glassShimmer(state.isLoading), contentPadding = 14.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Dự báo 7 ngày tới", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Chạm ngày để mở rộng", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
-                                }
-
-                                weather.daily7d.forEachIndexed { idx, d ->
-                                    val expanded = expandedDayIndex == idx
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (expanded) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                                            .clickable { expandedDayIndex = if (expanded) -1 else idx }
-                                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = d.dayLabel,
-                                                color = Color.White,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                                                modifier = Modifier.width(64.dp)
-                                            )
-                                            Image(
-                                                painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(d.weatherCode, true)),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(25.dp)
-                                            )
-                                            Text(
-                                                text = "${d.rainProbabilityMax}%",
-                                                color = if (d.rainProbabilityMax >= 30) Color(0xFF9BDFFF) else Color.White.copy(alpha = 0.55f),
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(36.dp),
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Text(
-                                                text = "${d.tempMin.roundToInt()}°",
-                                                color = Color.White.copy(alpha = 0.78f),
-                                                fontSize = 13.sp,
-                                                modifier = Modifier.width(30.dp),
-                                                textAlign = TextAlign.End
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-
-                                            val startFrac = ((d.tempMin - weekMin) / weekSpan).toFloat().coerceIn(0f, 1f)
-                                            val endFrac = ((d.tempMax - weekMin) / weekSpan).toFloat().coerceIn(startFrac + 0.08f, 1f)
-                                            val curFrac = if (idx == 0) ((weather.currentTemp - weekMin) / weekSpan).toFloat().coerceIn(startFrac, endFrac) else null
-
-                                            Canvas(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(10.dp)
-                                            ) {
-                                                val hBar = 6.dp.toPx()
-                                                val yTop = (size.height - hBar) / 2f
-                                                drawRoundRect(
-                                                    color = Color.White.copy(alpha = 0.18f),
-                                                    topLeft = Offset(0f, yTop),
-                                                    size = Size(size.width, hBar),
-                                                    cornerRadius = CornerRadius(hBar / 2f, hBar / 2f)
-                                                )
-                                                val xStart = startFrac * size.width
-                                                val wSeg = ((endFrac - startFrac) * size.width).coerceAtLeast(hBar)
-                                                drawRoundRect(
-                                                    brush = Brush.horizontalGradient(
-                                                        listOf(Color(0xFF60C8FF), Color(0xFFFFD86B), Color(0xFFFB923C))
-                                                    ),
-                                                    topLeft = Offset(xStart, yTop),
-                                                    size = Size(wSeg, hBar),
-                                                    cornerRadius = CornerRadius(hBar / 2f, hBar / 2f)
-                                                )
-                                                if (curFrac != null) {
-                                                    val cx = curFrac * size.width
-                                                    drawCircle(
-                                                        color = Color.White,
-                                                        radius = 5.dp.toPx(),
-                                                        center = Offset(cx, size.height / 2f)
-                                                    )
-                                                }
-                                            }
-
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "${d.tempMax.roundToInt()}°",
-                                                color = Color.White,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.width(30.dp)
-                                            )
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = expanded,
-                                            enter = expandVertically() + fadeIn(),
-                                            exit = shrinkVertically() + fadeOut()
-                                        ) {
-                                            val sr = runCatching { LocalDateTime.parse(d.sunriseIso, isoFmt) }.getOrNull()
-                                                ?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "--:--"
-                                            val ss = runCatching { LocalDateTime.parse(d.sunsetIso, isoFmt) }.getOrNull()
-                                                ?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "--:--"
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = "${WeatherAnalyzer.weatherCodeToDescription(d.weatherCode)} · UV ${d.uvIndexMax.roundToInt()}",
-                                                    color = Color.White.copy(alpha = 0.86f),
-                                                    fontSize = 11.5.sp
-                                                )
-                                                Text(
-                                                    text = "Sáng $sr · Lặn $ss",
-                                                    color = Color(0xFFFFE082),
-                                                    fontSize = 11.5.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        SunMoonArcCard(
-                            sunriseIso = weather.sunriseIso,
-                            sunsetIso = weather.sunsetIso,
-                            lunarDate = lunarToday
+                if (!settings.hasGpsLocation() && !settings.isGpsPromptDismissed()) {
+                    item(key = "gps") {
+                        GpsPrompt(
+                            onUse = actions.onDetectGps,
+                            onDismiss = { actions.onUpdateSettings { it.copy(gpsPromptDismissed = true) } }
                         )
                     }
+                }
+
+                item(key = "event") { NearestEventRow(settings, today, actions.onOpenLunarTab) }
+
+                if (weather != null) {
+                    val hours = WeatherAnalyzer.nextHourlyItems(weather, 24, now)
+                    if (hours.size >= 2) {
+                        item(key = "hourly") { HourlyForecastCard(hours, settings.windUnitMs) }
+                    }
+                    if (settings.isCommuteEnabled()) {
+                        item(key = "commute") {
+                            CommuteCard(WeatherAnalyzer.buildCommuteAdvices(weather, settings, now)) { morning ->
+                                editingCommute = morning
+                            }
+                        }
+                    }
+                    item(key = "daily") { DailyForecastCard(weather.daily7d, weather.currentTemp, settings.windUnitMs) }
+                    item(key = "radar") {
+                        RainRadarCard(
+                            weather.location.latitude, weather.location.longitude,
+                            refreshKey = now.epochSecond / 600 // mỗi 10 phút khi đang mở app
+                        )
+                    }
+                    item(key = "metrics") { MetricGrid(weather, settings.windUnitMs) }
+                    item(key = "lifestyle") {
+                        LifestyleCard(WeatherAnalyzer.buildLifestyleIndices(weather, settings.windUnitMs))
+                    }
+                }
+                item(key = "moon") { MoonCard(lunar, today, actions.onOpenLunarTab) }
+                item(key = "credits") {
+                    Text(
+                        "Dữ liệu thời tiết: Open-Meteo.com (CC BY 4.0)" +
+                            (weather?.airQuality?.source?.takeIf { it.isNotBlank() }?.let { ". Không khí: $it" } ?: ""),
+                        style = SolunaType.Caption, color = SolunaColors.TextFaint,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
 
-        // Anti-bleed Collapsing Sticky Glass Header with Top Sky Scrim
         AnimatedVisibility(
-            visible = showCollapsedHeader && weather != null,
+            visible = showCompactHeader && weather != null,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            if (weather != null) {
-                val pillFill = lerp(skyTopColor, Color.White, 0.14f).copy(alpha = 0.96f)
-                val pillShape = RoundedCornerShape(99.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to skyTopColor.copy(alpha = 0.98f),
-                                0.72f to skyTopColor.copy(alpha = 0.90f),
-                                1.0f to Color.Transparent
-                            )
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(10.dp, pillShape, ambientColor = Color(0x55000000), spotColor = Color(0x77000000))
-                            .clip(pillShape)
-                            .background(pillFill)
-                            .border(0.75.dp, Color.White.copy(alpha = 0.28f), pillShape)
-                            .clickable { showLocationDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Image(
-                                painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${weather.location.name}  ·  ${weather.currentTemp.roundToInt()}°  ·  ${WeatherAnalyzer.weatherCodeToDescription(weather.weatherCode)}",
-                                color = Color.White,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Làm mới",
-                            tint = Color(0xFF7AD7FF),
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { onRefresh() }
-                        )
-                    }
-                }
-            }
+            if (weather != null) CompactHeader(weather, sky) { showLocations = true }
         }
     }
 
-    if (showLocationDialog) {
-        LaunchedEffect(Unit) { onPrefetchAllLocations() }
-        LocationManagerDialog(
-            state = state,
-            onDismiss = { showLocationDialog = false },
-            onSearch = onSearchCities,
-            onAdd = {
-                onAddLocation(it)
-                showLocationDialog = false
-            },
-            onSelect = {
-                onSelectLocation(it)
-                showLocationDialog = false
-            },
-            onRemove = onRemoveLocation,
-            onDetectGps = {
-                onDetectGps()
-                showLocationDialog = false
+    if (showLocations) {
+        LocationSheet(state = state, actions = actions, onDismiss = { showLocations = false })
+    }
+
+    editingCommute?.let { morning ->
+        SolunaTimePicker(
+            title = if (morning) "Giờ ra đường buổi sáng" else "Giờ ra đường buổi chiều",
+            hour = if (morning) settings.morningCommuteHour else settings.eveningCommuteHour,
+            minute = if (morning) settings.morningCommuteMinute else settings.eveningCommuteMinute,
+            onDismiss = { editingCommute = null },
+            onConfirm = { h, m ->
+                actions.onUpdateSettings {
+                    if (morning) it.copy(morningCommuteHour = h, morningCommuteMinute = m)
+                    else it.copy(eveningCommuteHour = h, eveningCommuteMinute = m)
+                }
+                editingCommute = null
             }
         )
     }
 }
 
+private fun freshnessText(state: SolunaUiState, now: Instant): String {
+    val weather = state.weather
+    if (state.isLoading) return "Đang cập nhật"
+    if (weather == null) return if (state.isOffline) "Không có mạng" else ""
+    val minutes = ChronoUnit.MINUTES.between(Instant.ofEpochMilli(weather.fetchedAtMillis), now).coerceAtLeast(0)
+    val age = when {
+        minutes < 2 -> "vừa xong"
+        minutes < 60 -> "$minutes phút trước"
+        minutes < 24 * 60 -> "${minutes / 60} giờ trước"
+        else -> "${minutes / (24 * 60)} ngày trước"
+    }
+    return if (state.isOffline) "Không có mạng, số liệu $age" else "Cập nhật $age"
+}
+
 @Composable
-private fun LocationManagerDialog(
-    state: SolunaUiState,
-    onDismiss: () -> Unit,
-    onSearch: (String) -> Unit,
-    onAdd: (SavedLocation) -> Unit,
-    onSelect: (Int) -> Unit,
-    onRemove: (Int) -> Unit,
-    onDetectGps: () -> Unit
-) {
-    var query by remember { mutableStateOf("") }
-    val locs = state.settings.safeLocations()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF13223D),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = { Text("Quản lý địa điểm", fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        if (it.length >= 2) onSearch(it)
-                    },
-                    label = { Text("Tìm quận/huyện, thành phố...") },
-                    trailingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    singleLine = true,
-                    colors = solunaGlassTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                TextButton(onClick = onDetectGps) {
-                    Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color(0xFF7AD7FF))
+private fun ScreenTop(state: SolunaUiState, now: Instant, onOpenLocations: () -> Unit, onRefresh: () -> Unit) {
+    val location = state.settings.currentLocation()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clickable(onClickLabel = "Đổi địa điểm", onClick = onOpenLocations)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (location.isGps) {
+                    Icon(SolunaIcons.NearMe, contentDescription = "Vị trí của bạn", modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Ghim vị trí GPS hiện tại", color = Color(0xFF7AD7FF))
                 }
-
-                if (state.searchResults.isNotEmpty()) {
-                    Text("Kết quả tìm kiếm:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9BDFFF))
-                    state.searchResults.take(4).forEach { found ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .clickable { onAdd(found) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(found.name, fontWeight = FontWeight.Medium, color = Color.White)
-                                Text(found.adminArea, fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
-                            }
-                            Text("+ Thêm", color = Color(0xFF53CCF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                Text(
+                    location.name, style = SolunaType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(SolunaIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.isOffline) {
+                    Icon(
+                        SolunaIcons.CloudOff, contentDescription = null, tint = SolunaColors.Warn,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
                 }
+                Text(
+                    freshnessText(state, now), style = SolunaType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (state.isOffline) SolunaColors.Warn else SolunaColors.TextSoft
+                )
+            }
+        }
+        GlassIconButton(SolunaIcons.Refresh, "Làm mới", onClick = onRefresh, enabled = !state.isLoading)
+    }
+}
 
-                Text("Địa điểm đã lưu (chạm tên quận trên widget để xoay vòng):", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
-                locs.forEachIndexed { idx, loc ->
-                    val snap = state.locationSnapshots[loc.id]
-                    val isActive = idx == state.settings.activeLocationIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isActive) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.09f))
-                            .clickable { onSelect(idx) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = loc.name,
-                                color = Color.White,
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.5.sp
-                            )
-                            Text(
-                                text = if (snap != null) {
-                                    val (aqiLbl, _) = WeatherAnalyzer.aqiLabelAndColor(snap.airQuality.usAqi)
-                                    "AQI ${snap.airQuality.usAqi} ($aqiLbl) · ${WeatherAnalyzer.weatherCodeToDescription(snap.weatherCode)}"
-                                } else "Đang tải dữ liệu...",
-                                color = Color.White.copy(alpha = 0.74f),
-                                fontSize = 11.sp
-                            )
-                        }
-                        if (snap != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(snap.weatherCode, snap.isDay)),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "${snap.currentTemp.roundToInt()}°",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        if (locs.size > 1) {
-                            IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Xóa", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(16.dp))
-                            }
-                        }
+@Composable
+private fun LocationChips(state: SolunaUiState, onSelect: (Int) -> Unit) {
+    val active = state.settings.safeActiveIndex()
+    val row = rememberLazyListState(initialFirstVisibleItemIndex = active)
+    LazyRow(
+        state = row,
+        modifier = Modifier.bleed(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        itemsIndexed(state.settings.safeLocations(), key = { _, loc -> loc.id }) { index, loc ->
+            val temp = state.locationSnapshots[loc.id]?.currentTemp?.roundToInt()
+            ChoiceChip(
+                text = if (temp != null) "${loc.name}  $temp°" else loc.name,
+                selected = index == active,
+                onClick = { onSelect(index) },
+                icon = if (loc.isGps) SolunaIcons.NearMe else null
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactHeader(weather: WeatherSnapshot, sky: SkyState, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to sky.top, 0.7f to sky.top.copy(alpha = 0.9f), 1f to Color.Transparent))
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .liquidGlass(PillShape)
+                .clickable(onClickLabel = "Đổi địa điểm", onClick = onClick)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Image(
+                painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
+                contentDescription = null, modifier = Modifier.size(28.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                weather.location.name, style = SolunaType.BodyStrong, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            Text("${weather.currentTemp.roundToInt()}°", style = SolunaType.Headline)
+        }
+    }
+}
+
+@Composable
+private fun EmptyWeather(loading: Boolean, onRetry: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Text(if (loading) "Đang lấy số liệu cho địa điểm này" else "Chưa có số liệu cho địa điểm này", style = SolunaType.Section)
+        Text(
+            if (loading) "Thường chỉ mất vài giây." else "Kiểm tra Wi-Fi hoặc dữ liệu di động rồi thử lại. Lịch Âm vẫn dùng được khi không có mạng.",
+            style = SolunaType.Body, color = SolunaColors.TextSoft
+        )
+        if (!loading) SolunaButton("Thử lại", onRetry, icon = SolunaIcons.Refresh, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun BriefCard(weather: WeatherSnapshot, lunar: LunarDate) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        WeatherAnalyzer.yesterdayDiffText(weather.currentTemp, weather.yesterdaySameHourTemp)?.let {
+            Text(it, style = SolunaType.Section)
+        }
+        Text(WeatherAnalyzer.buildSmartDailyBrief(weather, lunar), style = SolunaType.Body, color = SolunaColors.TextSoft)
+    }
+}
+
+@Composable
+private fun GpsPrompt(onUse: () -> Unit, onDismiss: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Text("Xem thời tiết ngay nơi bạn đứng", style = SolunaType.Section)
+        Text(
+            "Soluna dùng vị trí để lấy đúng dự báo của phường, quận bạn đang ở. Vị trí chỉ lưu trên máy.",
+            style = SolunaType.Body, color = SolunaColors.TextSoft
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SolunaButton("Dùng vị trí", onUse, icon = SolunaIcons.MyLocation, modifier = Modifier.weight(1.3f))
+            SolunaButton("Để sau", onDismiss, tone = ButtonTone.GLASS, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** Sự kiện gần nhất; nếu chưa có gì trong tuần thì đếm ngược tới Tết. */
+@Composable
+private fun NearestEventRow(settings: SolunaSettings, today: LocalDate, onOpen: () -> Unit) {
+    val line = remember(settings.lunarEvents, settings.solarEvents, today) {
+        val lunar = LunarCalendarEngine.findUpcomingLunarEvents(today, settings.safeLunarEvents(), 14).firstOrNull()
+        val solar = LunarCalendarEngine.findUpcomingSolarEvents(today, settings.safeSolarEvents(), 14).firstOrNull()
+        fun countdown(days: Int) = when (days) {
+            0 -> "Hôm nay"
+            1 -> "Ngày mai"
+            else -> "Còn $days ngày"
+        }
+        when {
+            solar != null && (lunar == null || solar.daysRemaining <= lunar.daysRemaining) ->
+                Triple(solar.event.title, "${countdown(solar.daysRemaining)}, ${solar.targetDate.dayOfMonth}/${solar.targetDate.monthValue}", false)
+            lunar != null ->
+                Triple(lunar.event.title, "${countdown(lunar.daysRemaining)}, ${lunar.event.lunarDay}/${lunar.event.lunarMonth} Âm lịch", true)
+            else -> {
+                val tet = LunarCalendarEngine.nextTet(today)
+                val days = ChronoUnit.DAYS.between(today, tet).toInt()
+                val year = LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(tet).year)
+                Triple("Tết $year", "${countdown(days)}, ${tet.dayOfMonth}/${tet.monthValue}/${tet.year}", true)
+            }
+        }
+    }
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(), onClick = onOpen,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(SolunaIcons.Celebration, tint = if (line.third) SolunaColors.Lunar else SolunaColors.Solar)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(line.first, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line.second, style = SolunaType.Label, color = if (line.third) SolunaColors.Lunar else SolunaColors.Solar)
+            }
+            Icon(SolunaIcons.ChevronRight, contentDescription = null, tint = SolunaColors.TextFaint, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun CommuteCard(slots: List<CommuteAdvice>, onEdit: (Boolean) -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Giờ ra đường", icon = SolunaIcons.TwoWheeler)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            slots.forEachIndexed { index, slot ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .insetGlass()
+                        .clickable(onClickLabel = "Đổi giờ") { onEdit(index == 0) }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        if (slot.isTomorrow) slot.slotLabel.replaceFirst(" ", " mai ") else slot.slotLabel,
+                        style = SolunaType.Label, color = SolunaColors.TextSoft
+                    )
+                    Text("${slot.temp.roundToInt()}°", style = SolunaType.Value)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (slot.isWarning) SolunaColors.Warn else SolunaColors.Good))
+                        Spacer(Modifier.width(6.dp))
+                        Text(slot.badge, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    Text("Mưa ${slot.rainProbability}%", style = SolunaType.Label, color = SolunaColors.TextSoft)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Đóng", color = Color(0xFF7AD7FF)) }
         }
-    )
+    }
+}
+
+private fun lifestyleIcon(kind: LifestyleKind): ImageVector = when (kind) {
+    LifestyleKind.COMMUTE -> SolunaIcons.TwoWheeler
+    LifestyleKind.HEALTH -> SolunaIcons.Masks
+    LifestyleKind.LAUNDRY -> SolunaIcons.Checkroom
+}
+
+@Composable
+private fun LifestyleCard(items: List<LifestyleIndex>) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        CardHeader("Gợi ý hôm nay", icon = SolunaIcons.AutoAwesome)
+        items.forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowIcon(lifestyleIcon(item.kind), tint = if (item.isAlert) SolunaColors.Warn else Color.White)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${item.title}: ${item.level.lowercase()}", style = SolunaType.BodyStrong)
+                    Text(item.advice, style = SolunaType.Label, color = SolunaColors.TextSoft)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoonCard(lunar: LunarDate, today: LocalDate, onOpen: () -> Unit) {
+    val next = remember(today) {
+        (1..30).asSequence()
+            .map { it to LunarCalendarEngine.convertSolarToLunar(today.plusDays(it.toLong())) }
+            .firstOrNull { it.second.day == 1 || it.second.day == 15 }
+    }
+    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MoonDisc(lunar, size = 64.dp)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(lunar.moonPhaseName, style = SolunaType.Section)
+                Text(
+                    "Ngày ${lunar.day} tháng ${lunar.monthName()}, năm ${lunar.canChiYear}",
+                    style = SolunaType.Label, color = SolunaColors.Lunar
+                )
+                next?.let { (days, date) ->
+                    val name = if (date.day == 15) "Rằm" else "Mùng 1"
+                    Text(
+                        if (days == 1) "$name là ngày mai" else "Còn $days ngày tới $name",
+                        style = SolunaType.Label, color = SolunaColors.TextSoft
+                    )
+                }
+            }
+            Text("${lunar.moonIlluminationPercent}%", style = SolunaType.Value)
+        }
+    }
 }

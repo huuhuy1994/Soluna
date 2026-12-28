@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -22,10 +23,8 @@ import com.soluna.weather.data.model.WeatherSnapshot
 import com.soluna.weather.domain.LunarCalendarEngine
 import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.util.WallpaperGlassHelper
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 object CalendarWidgetRenderer {
@@ -45,6 +44,9 @@ object CalendarWidgetRenderer {
         R.id.tv_wd_0, R.id.tv_wd_1, R.id.tv_wd_2, R.id.tv_wd_3,
         R.id.tv_wd_4, R.id.tv_wd_5, R.id.tv_wd_6
     )
+
+    /** Hàng tuần thứ 5 và thứ 6, có tháng không dùng tới. */
+    private val rowIds = intArrayOf(R.id.row_week_4, R.id.row_week_5)
 
     private val cellIds = intArrayOf(
         R.id.cell_0, R.id.cell_1, R.id.cell_2, R.id.cell_3, R.id.cell_4, R.id.cell_5, R.id.cell_6,
@@ -82,36 +84,56 @@ object CalendarWidgetRenderer {
         R.id.tv_d_35, R.id.tv_d_36, R.id.tv_d_37, R.id.tv_d_38, R.id.tv_d_39, R.id.tv_d_40, R.id.tv_d_41
     )
 
-    fun updateAllCalendarWidgets(
-        context: Context,
-        snapshot: WeatherSnapshot?,
-        settings: SolunaSettings
-    ) {
-        val mgr = AppWidgetManager.getInstance(context)
-        val providers = listOf(
-            SolunaLunarWidget2x2Provider::class.java to CalendarWidgetSize.LUNAR_2X2,
-            SolunaLunarWidget4x2Provider::class.java to CalendarWidgetSize.LUNAR_4X2,
-            SolunaMonthWidget4x3Provider::class.java to CalendarWidgetSize.MONTH_4X3,
-            SolunaMonthWidget5x3Provider::class.java to CalendarWidgetSize.MONTH_5X3
-        )
-        for ((cls, size) in providers) {
-            val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
-            if (ids.isEmpty()) continue
-            runCatching {
-                val rv = buildCalendarRemoteViews(context, size, snapshot, settings, cls)
-                for (id in ids) {
-                    mgr.updateAppWidget(id, rv)
-                }
-            }
+    private val providers: List<Pair<Class<out BaseSolunaWidgetProvider>, CalendarWidgetSize>> = listOf(
+        SolunaLunarWidget2x2Provider::class.java to CalendarWidgetSize.LUNAR_2X2,
+        SolunaLunarWidget4x2Provider::class.java to CalendarWidgetSize.LUNAR_4X2,
+        SolunaMonthWidget4x3Provider::class.java to CalendarWidgetSize.MONTH_4X3,
+        SolunaMonthWidget5x3Provider::class.java to CalendarWidgetSize.MONTH_5X3
+    )
+
+    private val renderLock = Any()
+
+    fun updateAllCalendarWidgets(context: Context, snapshot: WeatherSnapshot?, settings: SolunaSettings) {
+        synchronized(renderLock) {
+            providers.forEach { (cls, size) -> updateCalendarProvider(context, cls, size, snapshot, settings) }
         }
     }
 
-    private fun buildCalendarRemoteViews(
+    fun updateProvider(
+        context: Context,
+        providerClass: Class<out BaseSolunaWidgetProvider>,
+        snapshot: WeatherSnapshot?,
+        settings: SolunaSettings
+    ) {
+        val match = providers.firstOrNull { it.first == providerClass } ?: return
+        synchronized(renderLock) { updateCalendarProvider(context, match.first, match.second, snapshot, settings) }
+    }
+
+    private fun updateCalendarProvider(
+        context: Context,
+        cls: Class<out BaseSolunaWidgetProvider>,
+        size: CalendarWidgetSize,
+        snapshot: WeatherSnapshot?,
+        settings: SolunaSettings
+    ) {
+        val mgr = AppWidgetManager.getInstance(context) ?: return
+        for (id in mgr.getAppWidgetIds(ComponentName(context, cls))) {
+            runCatching {
+                val rv = buildCalendarRemoteViews(
+                    context, size, snapshot, settings, cls, WidgetRenderer.actualSizePx(context, mgr, id)
+                )
+                mgr.updateAppWidget(id, rv)
+            }.onFailure { Log.w("Soluna", "Không vẽ được widget $size", it) }
+        }
+    }
+
+    fun buildCalendarRemoteViews(
         context: Context,
         size: CalendarWidgetSize,
         snapshot: WeatherSnapshot?,
         settings: SolunaSettings,
-        providerClass: Class<*>
+        providerClass: Class<*>,
+        actualSizePx: Pair<Int, Int>? = null
     ): RemoteViews {
         val layoutId = when (size) {
             CalendarWidgetSize.LUNAR_2X2 -> R.layout.widget_soluna_lunar_2x2
@@ -122,7 +144,7 @@ object CalendarWidgetRenderer {
         val rv = RemoteViews(context.packageName, layoutId)
         val storage = SolunaStorage(context)
         val style = settings.safeWidgetStyle()
-        val code = snapshot?.weatherCode ?: 1
+        val code = snapshot?.weatherCode ?: 3
         val isDay = snapshot?.isDay ?: true
         val effectiveMode = WeatherAnalyzer.resolveEffectiveGlassMode(style, isDay)
         val isLight = effectiveMode == GlassSurfaceMode.FROSTED_LIGHT
@@ -140,7 +162,9 @@ object CalendarWidgetRenderer {
             CalendarWidgetSize.MONTH_4X3 -> 760 to 560
             CalendarWidgetSize.MONTH_5X3 -> 920 to 560
         }
-        val glassBmp = WallpaperGlassHelper.renderLiquidGlassBitmap(context, bgW, bgH, style, code, isDay, false)
+        val glassBmp = WallpaperGlassHelper.renderLiquidGlassBitmap(
+            context, actualSizePx?.first ?: bgW, actualSizePx?.second ?: bgH, style, code, isDay, false
+        )
         rv.setImageViewBitmap(R.id.iv_glass_bg, glassBmp)
 
         val openLunarPi = PendingIntent.getActivity(
@@ -179,9 +203,7 @@ object CalendarWidgetRenderer {
 
         when (size) {
             CalendarWidgetSize.LUNAR_2X2, CalendarWidgetSize.LUNAR_4X2 -> {
-                val wd = when (today.dayOfWeek.value) {
-                    1 -> "Th 2"; 2 -> "Th 3"; 3 -> "Th 4"; 4 -> "Th 5"; 5 -> "Th 6"; 6 -> "Th 7"; else -> "CN"
-                }
+                val wd = WeatherAnalyzer.shortWeekday(today.dayOfWeek.value)
                 val mScale = style.rawMetaScale()
                 val cScale = style.rawClockScale()
                 val leapMark = if (lunarToday.isLeapMonth) "N" else ""
@@ -215,11 +237,10 @@ object CalendarWidgetRenderer {
                     rv.setTextViewText(R.id.tv_lunar_moon, "☾ ${lunarToday.moonIlluminationPercent}% · ${lunarToday.moonPhaseName}")
                     rv.setTextColor(R.id.tv_lunar_moon, goldInk)
 
-                    rv.setTextViewText(R.id.tv_lunar_canchi, "Ngày ${lunarToday.canChiDay} · Tháng ${lunarToday.canChiMonth}")
+                    rv.setTextViewText(R.id.tv_lunar_canchi, "Ngày ${lunarToday.canChiDay} · ${if (lunarToday.isAuspiciousDay) "Hoàng đạo" else "Hắc đạo"}")
                     rv.setTextColor(R.id.tv_lunar_canchi, primaryInk)
 
-                    val shortHours = lunarToday.hoangDaoHours.take(3).joinToString(", ") { it.substringBefore(" ") }
-                    rv.setTextViewText(R.id.tv_lunar_term, "Tiết ${lunarToday.solarTerm} · Hoàng Đạo: $shortHours")
+                    rv.setTextViewText(R.id.tv_lunar_term, "Tiết ${lunarToday.solarTerm} · Xung ${lunarToday.clashChi}")
                     rv.setTextColor(R.id.tv_lunar_term, secondaryInk)
                 }
 
@@ -241,7 +262,7 @@ object CalendarWidgetRenderer {
                 val midLunar = LunarCalendarEngine.convertSolarToLunar(visibleMonth.atDay(15))
                 val isCurrentMonth = monthOffset == 0
 
-                val titleSuffix = if (isCurrentMonth) " · Tháng ${midLunar.month} ÂL" else " · Chạm để về Hôm nay"
+                val titleSuffix = if (isCurrentMonth) " · Tháng ${midLunar.month} ÂL" else " · Về hôm nay"
                 rv.setTextViewText(R.id.tv_month_title, "Tháng ${visibleMonth.monthValue}/${visibleMonth.year}$titleSuffix")
                 rv.setTextColor(R.id.tv_month_title, primaryInk)
 
@@ -296,6 +317,11 @@ object CalendarWidgetRenderer {
                     firstOfMonth.dayOfWeek.value - 1
                 }
                 val daysInMonth = visibleMonth.lengthOfMonth()
+                // Ẩn hàng trống cuối để các ô còn lại cao và dễ đọc hơn
+                val rowsNeeded = (startOffset + daysInMonth + 6) / 7
+                rowIds.forEachIndexed { r, rowId ->
+                    rv.setViewVisibility(rowId, if (r + 4 < rowsNeeded) View.VISIBLE else View.GONE)
+                }
 
                 for (i in 0 until 42) {
                     val dayNum = i - startOffset + 1
@@ -304,9 +330,7 @@ object CalendarWidgetRenderer {
                         val l = LunarCalendarEngine.convertSolarToLunar(d)
                         val isToday = d == today
                         val isSpecial = l.isSpecialDay()
-                        val hasLunarPersonal = !l.isLeapMonth && lunarEvents.any {
-                            it.lunarDay == l.day && it.lunarMonth == l.month
-                        }
+                        val hasLunarPersonal = lunarEvents.any { LunarCalendarEngine.matchesLunarEvent(l, it) }
                         val hasGoogleEvent = d in googleDatesInMonth ||
                             solarEvents.any { LunarCalendarEngine.matchesSolarEventOnDate(d, it) } ||
                             (settings.isSolarHolidaysShown() && LunarCalendarEngine.getVietnameseSolarHoliday(d) != null)
@@ -376,7 +400,11 @@ object CalendarWidgetRenderer {
         primaryInk: Int
     ): CharSequence {
         val nowMillis = System.currentTimeMillis()
-        val nextGoogle = googleEvents.firstOrNull { it.startMillis >= nowMillis - 3600_000L }
+        // Sự kiện cả ngày lưu mốc 0h UTC (7h sáng giờ Việt Nam), so theo ngày để không bị coi là đã qua
+        val nextGoogle = googleEvents.firstOrNull {
+            if (it.isAllDay) !GoogleCalendarSyncManager.toLocalDate(it).isBefore(today)
+            else it.startMillis >= nowMillis - 3600_000L
+        }
         val googleDays = nextGoogle?.let {
             val gDate = GoogleCalendarSyncManager.toLocalDate(it)
             ChronoUnit.DAYS.between(today, gDate).toInt().coerceAtLeast(0)
@@ -390,7 +418,7 @@ object CalendarWidgetRenderer {
 
         return when {
             minDays != Int.MAX_VALUE && solarDays == minDays && upcomingSolar != null -> {
-                val prefix = if (upcomingSolar.daysRemaining == 0) "Hôm nay (${upcomingSolar.event.timeLabel()})" else "Còn ${upcomingSolar.daysRemaining}n"
+                val prefix = if (upcomingSolar.daysRemaining == 0) "Hôm nay (${upcomingSolar.event.timeLabel()})" else "Còn ${upcomingSolar.daysRemaining} ngày"
                 val txt = "● $prefix · ${upcomingSolar.event.title}"
                 SpannableString(txt).apply {
                     setSpan(ForegroundColorSpan(blueInk), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -406,7 +434,7 @@ object CalendarWidgetRenderer {
                 }
             }
             minDays != Int.MAX_VALUE && upcomingLunar != null -> {
-                val prefix = if (upcomingLunar.daysRemaining == 0) "Hôm nay" else "Còn ${upcomingLunar.daysRemaining}n"
+                val prefix = if (upcomingLunar.daysRemaining == 0) "Hôm nay" else "Còn ${upcomingLunar.daysRemaining} ngày"
                 val txt = "● $prefix · ${upcomingLunar.event.title} (${upcomingLunar.event.lunarDay}/${upcomingLunar.event.lunarMonth} ÂL)"
                 SpannableString(txt).apply {
                     setSpan(ForegroundColorSpan(goldInk), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

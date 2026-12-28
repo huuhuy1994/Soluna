@@ -3,5 +3,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <!-- Tránh chớp đen hoặc trắng trước khi bầu trời được vẽ -->
+        <item name="android:windowBackground">@color/soluna_window</item>
+        <item name="android:colorAccent">#FF8CC8FF</item>
     </style>
 </resources>

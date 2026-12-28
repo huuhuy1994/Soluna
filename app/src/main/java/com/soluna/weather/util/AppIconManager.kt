@@ -15,7 +15,8 @@ object AppIconManager {
 
     fun applyIconVariant(context: Context, variant: AppIconVariant) {
         val pm = context.packageManager
-        aliasMap.forEach { (key, className) ->
+        // Bật biểu tượng mới trước rồi mới tắt cái cũ, để không có lúc nào app biến mất khỏi launcher
+        aliasMap.entries.sortedByDescending { it.key == variant }.forEach { (key, className) ->
             val state = if (key == variant) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {

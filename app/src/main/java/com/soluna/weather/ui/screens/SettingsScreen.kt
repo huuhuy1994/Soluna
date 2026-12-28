@@ -1,678 +1,499 @@
 package com.soluna.weather.ui.screens
 
-import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.soluna.weather.R
-import com.soluna.weather.data.calendar.GoogleCalendarInfo
 import com.soluna.weather.data.calendar.GoogleCalendarSyncManager
 import com.soluna.weather.data.model.AppIconVariant
 import com.soluna.weather.data.model.SolunaSettings
-import com.soluna.weather.ui.components.LiquidGlassCard
-import com.soluna.weather.ui.components.solunaGlassTextFieldColors
+import com.soluna.weather.ui.SolunaUiState
+import com.soluna.weather.ui.components.ActionRow
+import com.soluna.weather.ui.components.ButtonTone
+import com.soluna.weather.ui.components.CardHeader
+import com.soluna.weather.ui.components.ConfirmDialog
+import com.soluna.weather.ui.components.GlassCard
+import com.soluna.weather.ui.components.InnerShape
+import com.soluna.weather.ui.components.SegmentedPicker
+import com.soluna.weather.ui.components.SolunaButton
+import com.soluna.weather.ui.components.SolunaSheet
+import com.soluna.weather.ui.components.SolunaTimePicker
+import com.soluna.weather.ui.components.ToggleRow
+import com.soluna.weather.ui.components.insetGlass
+import com.soluna.weather.ui.components.solunaSliderColors
+import com.soluna.weather.ui.components.solunaTextFieldColors
+import com.soluna.weather.ui.icons.SolunaIcons
+import com.soluna.weather.ui.theme.SolunaColors
+import com.soluna.weather.ui.theme.SolunaType
 import com.soluna.weather.util.ClockAppHelper
 import com.soluna.weather.util.ColorOsPermissionHelper
 import kotlin.math.roundToInt
 
+class SettingsActions(
+    val onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
+    val onRefreshWeather: () -> Unit,
+    val onSwitchIcon: (AppIconVariant) -> Unit,
+    val onSyncGoogle: () -> Unit,
+    val onRefreshGoogle: () -> Unit,
+    val onToggleCalendar: (Long) -> Unit,
+    val onCleanupGoogle: () -> Unit,
+    val onRequestLocation: () -> Unit,
+    val onRequestNotifications: () -> Unit,
+    val onExportBackup: () -> Unit,
+    val onImportBackup: () -> Unit,
+    val onNotify: (String) -> Unit
+)
+
+/** Một yêu cầu chọn giờ đang mở. */
+private class TimeRequest(val title: String, val hour: Int, val minute: Int, val apply: SolunaSettings.(Int, Int) -> SolunaSettings)
+
+private fun clock(h: Int, m: Int) = "%02d:%02d".format(h, m)
+
 @Composable
-fun SettingsScreen(
-    settings: SolunaSettings,
-    googleCalendars: List<GoogleCalendarInfo> = emptyList(),
-    isSyncingCalendar: Boolean = false,
-    onRefreshGoogleCalendars: () -> Unit = {},
-    onToggleGoogleCalendarId: (Long) -> Unit = {},
-    onCleanupSolunaGoogleEvents: () -> Unit = {},
-    onSyncGoogleCalendarNow: () -> Unit = {},
-    onRequestCalendarPerm: () -> Unit = {},
-    onUpdateSettings: ((SolunaSettings) -> SolunaSettings) -> Unit,
-    onRefreshWeather: () -> Unit,
-    onSwitchIcon: (AppIconVariant) -> Unit,
-    onRequestLocationPerm: () -> Unit,
-    onRequestNotificationPerm: () -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var waqiInput by remember(settings.safeWaqiToken()) { mutableStateOf(settings.safeWaqiToken()) }
-    var filterKwInput by remember(settings.safeCalendarFilterKeyword()) { mutableStateOf(settings.safeCalendarFilterKeyword()) }
-    var resumeTrigger by remember { mutableIntStateOf(0) }
-    var showClockPicker by remember { mutableStateOf(false) }
-    var showCleanupConfirm by remember { mutableStateOf(false) }
-    var expandAlertThresholds by remember { mutableStateOf(false) }
-    var expandWaqiBox by remember { mutableStateOf(settings.safeWaqiToken().isNotBlank()) }
+fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsActions) {
+    val settings = state.settings
+    var timeRequest by remember { mutableStateOf<TimeRequest?>(null) }
+    var showClockPicker by rememberSaveable { mutableStateOf(false) }
+    var showCleanup by rememberSaveable { mutableStateOf(false) }
+    val update = actions.onUpdateSettings
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeTrigger++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    LaunchedEffect(resumeTrigger) {
-        if (GoogleCalendarSyncManager.hasCalendarPermissions(context)) {
-            onRefreshGoogleCalendars()
-        }
-    }
-
-    val checklist = remember(resumeTrigger) { ColorOsPermissionHelper.getChecklist(context) }
-    val hasCalPerm = remember(resumeTrigger) { GoogleCalendarSyncManager.hasCalendarPermissions(context) }
-
-    fun openTimePicker(initHour: Int, initMinute: Int, onPicked: (Int, Int) -> Unit) {
-        TimePickerDialog(
-            context,
-            { _, h, m -> onPicked(h, m) },
-            initHour.coerceIn(0, 23),
-            initMinute.coerceIn(0, 59),
-            true
-        ).show()
+    /** Bật một loại thông báo thì xin quyền ngay lúc đó, khi lý do đã rõ ràng. */
+    fun enableNotice(on: Boolean, change: (SolunaSettings) -> SolunaSettings) {
+        update(change)
+        if (on) actions.onRequestNotifications()
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 124.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item { Text("Cài đặt", style = SolunaType.Screen, modifier = Modifier.padding(vertical = 8.dp)) }
+        item { PermissionsCard(resumeKey, actions) }
+
         item {
-            Text("Cài đặt Soluna", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text("Gọn gàng, tiết kiệm pin và tối ưu chạy nền trên ColorOS 17", color = Color.White.copy(alpha = 0.74f), fontSize = 12.sp)
-        }
-
-        // Card 1: Lịch trình & Thông báo
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Lịch trình & Thông báo", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-                    SettingSwitch(
-                        title = "Khung giờ ra đường",
-                        subtitle = "Hiển thị Sáng/Chiều trên Trang chủ & Widget",
-                        checked = settings.isCommuteEnabled()
-                    ) { c -> onUpdateSettings { it.copy(commuteEnabled = c) } }
-
-                    if (settings.isCommuteEnabled()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TimeSlotChip("Sáng", "%02d:%02d".format(settings.morningCommuteHour, settings.morningCommuteMinute), Modifier.weight(1f)) {
-                                openTimePicker(settings.morningCommuteHour, settings.morningCommuteMinute) { h, m ->
-                                    onUpdateSettings { it.copy(morningCommuteHour = h, morningCommuteMinute = m) }
-                                }
-                            }
-                            TimeSlotChip("Chiều", "%02d:%02d".format(settings.eveningCommuteHour, settings.eveningCommuteMinute), Modifier.weight(1f)) {
-                                openTimePicker(settings.eveningCommuteHour, settings.eveningCommuteMinute) { h, m ->
-                                    onUpdateSettings { it.copy(eveningCommuteHour = h, eveningCommuteMinute = m) }
-                                }
-                            }
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                CardHeader("Nhắc nhở", icon = SolunaIcons.Bell)
+                ToggleRow(
+                    "Nhắc sự kiện", settings.isEventReminderEnabled(),
+                    { on -> enableNotice(on) { it.copy(eventReminderEnabled = on) } },
+                    subtitle = "Ngày giỗ, sinh nhật, lịch hẹn trong Soluna"
+                )
+                ToggleRow(
+                    "Nhắc Rằm và mùng 1", settings.isFullMoonReminderEnabled(),
+                    { on -> enableNotice(on) { it.copy(fullMoonReminderEnabled = on) } },
+                    subtitle = "Báo trước một ngày để kịp chuẩn bị"
+                )
+                if (settings.isEventReminderEnabled() || settings.isFullMoonReminderEnabled()) {
+                    ActionRow("Giờ nhắc", {
+                        timeRequest = TimeRequest("Giờ nhắc sự kiện", settings.safeReminderHour(), settings.safeReminderMinute()) { h, m ->
+                            copy(eventReminderHour = h, eventReminderMinute = m)
                         }
-                    }
-
-                    SettingSwitch(
-                        title = "Chế độ ngủ đêm",
-                        subtitle = "Tạm dừng đồng bộ mạng từ ${"%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute)} đến ${"%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute)}",
-                        checked = settings.quietHoursEnabled
-                    ) { c -> onUpdateSettings { it.copy(quietHoursEnabled = c) } }
-
-                    if (settings.quietHoursEnabled) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TimeSlotChip("Bắt đầu", "%02d:%02d".format(settings.quietStartHour, settings.quietStartMinute), Modifier.weight(1f)) {
-                                openTimePicker(settings.quietStartHour, settings.quietStartMinute) { h, m ->
-                                    onUpdateSettings { it.copy(quietStartHour = h, quietStartMinute = m) }
-                                }
-                            }
-                            TimeSlotChip("Kết thúc", "%02d:%02d".format(settings.quietEndHour, settings.quietEndMinute), Modifier.weight(1f)) {
-                                openTimePicker(settings.quietEndHour, settings.quietEndMinute) { h, m ->
-                                    onUpdateSettings { it.copy(quietEndHour = h, quietEndMinute = m) }
-                                }
-                            }
+                    }, value = clock(settings.safeReminderHour(), settings.safeReminderMinute()))
+                }
+                ToggleRow(
+                    "Bản tin buổi sáng", settings.morningBriefEnabled,
+                    { on -> enableNotice(on) { it.copy(morningBriefEnabled = on) } },
+                    subtitle = "Thời tiết và lịch trong ngày, mỗi sáng một lần"
+                )
+                if (settings.morningBriefEnabled) {
+                    ActionRow("Giờ gửi bản tin", {
+                        timeRequest = TimeRequest("Giờ gửi bản tin", settings.safeBriefHour(), settings.safeBriefMinute()) { h, m ->
+                            copy(morningBriefHour = h, morningBriefMinute = m)
                         }
-                    }
-
-                    SettingSwitch(
-                        title = "Tóm tắt sáng sớm (Morning Brief)",
-                        subtitle = "Gửi 1 bản tin gọn lúc ${"%02d:%02d".format(settings.safeBriefHour(), settings.safeBriefMinute())}",
-                        checked = settings.morningBriefEnabled
-                    ) { c -> onUpdateSettings { it.copy(morningBriefEnabled = c) } }
-
-                    if (settings.morningBriefEnabled) {
-                        TimeSlotChip("Giờ gửi bản tin sáng", "%02d:%02d".format(settings.safeBriefHour(), settings.safeBriefMinute()), Modifier.fillMaxWidth()) {
-                            openTimePicker(settings.safeBriefHour(), settings.safeBriefMinute()) { h, m ->
-                                onUpdateSettings { it.copy(morningBriefHour = h, morningBriefMinute = m) }
-                            }
-                        }
-                    }
-
-                    SettingSwitch(
-                        title = "Cảnh báo mưa, trở lạnh & AQI xấu",
-                        subtitle = "Nhắc sớm 1–2 dòng tối ưu cho màn hình khóa & đồng hồ",
-                        checked = settings.earlyRainAqiAlerts
-                    ) { c -> onUpdateSettings { it.copy(earlyRainAqiAlerts = c) } }
-
-                    if (settings.earlyRainAqiAlerts) {
-                        Text(
-                            text = if (expandAlertThresholds) "Thu gọn ngưỡng cảnh báo ▴" else "Tùy chỉnh ngưỡng cảnh báo ▾",
-                            color = Color(0xFF7AD7FF),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { expandAlertThresholds = !expandAlertThresholds }
-                        )
-                        AnimatedVisibility(visible = expandAlertThresholds) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val rainVal = settings.rainAlertThreshold.takeIf { it > 0 } ?: 65
-                                val aqiVal = settings.aqiAlertThreshold.takeIf { it > 0 } ?: 150
-                                val coldVal = settings.coldDropThreshold.takeIf { it > 0 } ?: 5
-                                Text("Báo sắp mưa: ≥ $rainVal%", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                                Slider(value = rainVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(rainAlertThreshold = (v / 5f).roundToInt() * 5) } }, valueRange = 30f..90f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF53CCF8)))
-                                Text("Báo AQI xấu: ≥ $aqiVal", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                                Slider(value = aqiVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(aqiAlertThreshold = (v / 10f).roundToInt() * 10) } }, valueRange = 100f..250f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFFDBA74)))
-                                Text("Báo trở lạnh: giảm ≥ ${coldVal}°C", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                                Slider(value = coldVal.toFloat(), onValueChange = { v -> onUpdateSettings { it.copy(coldDropThreshold = v.roundToInt()) } }, valueRange = 3f..10f, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF9BDFFF)))
-                            }
-                        }
-                    }
-
-                    SettingSwitch(
-                        title = "Ghim nhiệt độ trên thanh trạng thái",
-                        subtitle = "Hiển thị thẻ tóm tắt nhiệt độ & AQI trong khay thông báo",
-                        checked = settings.statusBarTempEnabled
-                    ) { c -> onUpdateSettings { it.copy(statusBarTempEnabled = c) } }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(15 to "15p", 30 to "30p", 60 to "1h", 120 to "2h", 180 to "3h").forEach { (mins, lbl) ->
-                            val selected = settings.refreshIntervalMinutes == mins
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(if (selected) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
-                                    .clickable { onUpdateSettings { it.copy(refreshIntervalMinutes = mins) } }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(lbl, color = if (selected) Color(0xFF0A1931) else Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    }, value = clock(settings.safeBriefHour(), settings.safeBriefMinute()))
                 }
             }
         }
 
-        // Card 2: Đồng bộ Lịch Google (2-way + Multi-calendar + Filter + Cleanup)
+        item { AlertsCard(settings, update, ::enableNotice) }
+
         item {
-            val selectedCalIds = settings.safeSelectedCalendarIds().toSet()
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Đồng bộ Lịch Google", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-                    SettingSwitch(
-                        title = "Bật đồng bộ 2 chiều với Lịch Google",
-                        subtitle = if (hasCalPerm) "Tự đồng bộ khi thêm/sửa/xóa sự kiện Âm lịch" else "Chạm để cấp quyền đọc/ghi Lịch trên thiết bị",
-                        checked = settings.googleCalendarSyncEnabled
-                    ) { c ->
-                        if (c && !hasCalPerm) onRequestCalendarPerm()
-                        onUpdateSettings { it.copy(googleCalendarSyncEnabled = c) }
-                        if (c && hasCalPerm) onSyncGoogleCalendarNow()
-                    }
-
-                    if (settings.googleCalendarSyncEnabled) {
-                        SettingSwitch(
-                            title = "Đẩy sự kiện Âm lịch lên Google",
-                            subtitle = "Tự tạo sự kiện Âm lịch & nhắc trước vào lịch đã chọn",
-                            checked = settings.googleCalendarPushLunar
-                        ) { c -> onUpdateSettings { it.copy(googleCalendarPushLunar = c) } }
-
-                        SettingSwitch(
-                            title = "Đẩy sự kiện Dương lịch lên Google",
-                            subtitle = "Đồng bộ sinh nhật, kỷ niệm & lịch hẹn Dương lịch sang Google",
-                            checked = settings.isPushSolarEnabled()
-                        ) { c -> onUpdateSettings { it.copy(googleCalendarPushSolar = c) } }
-
-                        SettingSwitch(
-                            title = "Đọc lịch Google sắp tới (45 ngày)",
-                            subtitle = "Hiện chấm xanh trên Lịch tháng & danh sách trong tab Lịch Âm",
-                            checked = settings.googleCalendarPullEvents
-                        ) { c -> onUpdateSettings { it.copy(googleCalendarPullEvents = c) } }
-
-                        if (googleCalendars.isNotEmpty()) {
-                            Text("Chọn các lịch muốn đồng bộ (chạm để bật/tắt nhiều lịch):", color = Color.White.copy(alpha = 0.80f), fontSize = 11.5.sp)
-                            googleCalendars.take(6).forEach { cal ->
-                                val activeCal = cal.id in selectedCalIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (activeCal) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
-                                        .clickable { onToggleGoogleCalendarId(cal.id) }
-                                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(cal.displayName, color = Color.White, fontSize = 12.5.sp, fontWeight = if (activeCal) FontWeight.Bold else FontWeight.Normal)
-                                        if (cal.accountName.isNotBlank()) {
-                                            Text(cal.accountName, color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp)
-                                        }
-                                    }
-                                    Text(
-                                        text = if (activeCal) "✓ Bật" else "Ẩn",
-                                        color = if (activeCal) Color(0xFF7AD7FF) else Color.White.copy(alpha = 0.45f),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                CardHeader("Lịch trình trong ngày", icon = SolunaIcons.Schedule)
+                ToggleRow(
+                    "Giờ ra đường", settings.isCommuteEnabled(), { on -> update { it.copy(commuteEnabled = on) } },
+                    subtitle = "Dự báo riêng cho lúc đi làm và lúc về"
+                )
+                if (settings.isCommuteEnabled()) {
+                    ActionRow("Buổi sáng", {
+                        timeRequest = TimeRequest("Giờ ra đường buổi sáng", settings.morningCommuteHour, settings.morningCommuteMinute) { h, m ->
+                            copy(morningCommuteHour = h, morningCommuteMinute = m)
                         }
-
-                        OutlinedTextField(
-                            value = filterKwInput,
-                            onValueChange = {
-                                filterKwInput = it
-                                onUpdateSettings { s -> s.copy(googleCalendarFilterKeyword = it) }
-                            },
-                            label = { Text("Lọc lịch Google theo từ khóa (để trống = lấy hết)") },
-                            singleLine = true,
-                            colors = solunaGlassTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    if (hasCalPerm) onSyncGoogleCalendarNow() else onRequestCalendarPerm()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(99.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF53CCF8))
-                            ) {
-                                Text(
-                                    text = if (isSyncingCalendar) "Đang đồng bộ..." else "Đồng bộ ngay",
-                                    color = Color(0xFF0A1931),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            Button(
-                                onClick = { showCleanupConfirm = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(99.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.20f))
-                            ) {
-                                Text("Dọn sự kiện", color = Color.White, fontSize = 12.sp)
-                            }
+                    }, value = clock(settings.morningCommuteHour, settings.morningCommuteMinute))
+                    ActionRow("Buổi chiều", {
+                        timeRequest = TimeRequest("Giờ ra đường buổi chiều", settings.eveningCommuteHour, settings.eveningCommuteMinute) { h, m ->
+                            copy(eveningCommuteHour = h, eveningCommuteMinute = m)
                         }
-                    }
+                    }, value = clock(settings.eveningCommuteHour, settings.eveningCommuteMinute))
                 }
+                ToggleRow(
+                    "Giờ yên lặng", settings.quietHoursEnabled, { on -> update { it.copy(quietHoursEnabled = on) } },
+                    subtitle = "Không cảnh báo, không tải số liệu ngầm"
+                )
+                if (settings.quietHoursEnabled) {
+                    ActionRow("Bắt đầu", {
+                        timeRequest = TimeRequest("Giờ yên lặng bắt đầu", settings.quietStartHour, settings.quietStartMinute) { h, m ->
+                            copy(quietStartHour = h, quietStartMinute = m)
+                        }
+                    }, value = clock(settings.quietStartHour, settings.quietStartMinute))
+                    ActionRow("Kết thúc", {
+                        timeRequest = TimeRequest("Giờ yên lặng kết thúc", settings.quietEndHour, settings.quietEndMinute) { h, m ->
+                            copy(quietEndHour = h, quietEndMinute = m)
+                        }
+                    }, value = clock(settings.quietEndHour, settings.quietEndMinute))
+                }
+                Text("Tự cập nhật ngầm mỗi", style = SolunaType.Label, color = SolunaColors.TextSoft)
+                SegmentedPicker(
+                    listOf(15 to "15 phút", 30 to "30 phút", 60 to "1 giờ", 120 to "2 giờ", 180 to "3 giờ"),
+                    settings.refreshIntervalMinutes, { mins -> update { it.copy(refreshIntervalMinutes = mins) } }
+                )
             }
         }
 
-        // Card 3: Đồng hồ, Lịch & Hiển thị
-        item {
-            val currentClockLabel = ClockAppHelper.getAppLabel(context, settings.safeClockPackage())
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Đồng hồ, Lịch & Hiển thị", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        item { GoogleCalendarCard(state, resumeKey, actions, onCleanup = { showCleanup = true }) }
+        item { AppearanceCard(settings, actions, onPickClock = { showClockPicker = true }) }
+        item { DataCard(settings, actions) }
+        item { AboutCard() }
+    }
 
+    timeRequest?.let { request ->
+        SolunaTimePicker(request.title, request.hour, request.minute, onDismiss = { timeRequest = null }) { h, m ->
+            update { request.apply(it, h, m) }
+            timeRequest = null
+        }
+    }
+    if (showCleanup) {
+        ConfirmDialog(
+            title = "Xoá sự kiện Soluna trên Google?",
+            message = "Mọi sự kiện mà Soluna đã đưa lên Lịch Google sẽ bị xoá. Sự kiện trong Soluna và lịch riêng của bạn trên Google vẫn còn.",
+            confirmLabel = "Xoá trên Google",
+            onConfirm = { showCleanup = false; actions.onCleanupGoogle() },
+            onDismiss = { showCleanup = false }
+        )
+    }
+    if (showClockPicker) {
+        ClockAppSheet(settings.safeClockPackage(), onDismiss = { showClockPicker = false }) { pkg ->
+            update { it.copy(preferredClockPackage = pkg) }
+            showClockPicker = false
+        }
+    }
+}
+
+@Composable
+private fun PermissionsCard(resumeKey: Int, actions: SettingsActions) {
+    val context = LocalContext.current
+    val items = remember(resumeKey) { ColorOsPermissionHelper.getChecklist(context) }
+    val missing = items.count { it.isGranted == false }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Để widget luôn chạy", icon = SolunaIcons.Battery) {
+            if (missing == 0) Icon(SolunaIcons.CheckCircle, contentDescription = "Đã đủ quyền", tint = SolunaColors.Good, modifier = Modifier.size(22.dp))
+        }
+        items.forEach { item ->
+            Row(modifier = Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = SolunaType.Body)
+                    Text(item.subtitle, style = SolunaType.Label, color = SolunaColors.TextFaint)
+                }
+                Spacer(Modifier.width(12.dp))
+                if (item.isGranted == true) {
+                    Icon(SolunaIcons.Check, contentDescription = "Đã cấp", tint = SolunaColors.Good, modifier = Modifier.size(24.dp))
+                } else {
+                    SolunaButton(item.actionLabel, {
+                        when (item.id) {
+                            "battery" -> ColorOsPermissionHelper.openBatteryOptimizationSettings(context)
+                            "autolaunch" -> ColorOsPermissionHelper.openColorOsAutoLaunch(context)
+                            "location" -> actions.onRequestLocation()
+                            "notification" -> actions.onRequestNotifications()
+                        }
+                    }, tone = if (item.isGranted == false) ButtonTone.PRIMARY else ButtonTone.GLASS)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertsCard(
+    settings: SolunaSettings,
+    update: ((SolunaSettings) -> SolunaSettings) -> Unit,
+    enableNotice: (Boolean, (SolunaSettings) -> SolunaSettings) -> Unit
+) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Cảnh báo thời tiết", icon = SolunaIcons.Umbrella)
+        ToggleRow(
+            "Báo trước mưa, lạnh, không khí xấu", settings.earlyRainAqiAlerts,
+            { on -> enableNotice(on) { it.copy(earlyRainAqiAlerts = on) } }
+        )
+        AnimatedVisibility(settings.earlyRainAqiAlerts) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ThresholdSlider("Báo mưa khi khả năng từ", settings.rainAlertThreshold.takeIf { it > 0 } ?: 65, "%", 30f..90f, 5) { v ->
+                    update { it.copy(rainAlertThreshold = v) }
+                }
+                ThresholdSlider("Báo không khí khi AQI từ", settings.aqiAlertThreshold.takeIf { it > 0 } ?: 150, "", 100f..250f, 10) { v ->
+                    update { it.copy(aqiAlertThreshold = v) }
+                }
+                ThresholdSlider("Báo lạnh khi giảm từ", settings.coldDropThreshold.takeIf { it > 0 } ?: 5, "°", 3f..10f, 1) { v ->
+                    update { it.copy(coldDropThreshold = v) }
+                }
+            }
+        }
+        ToggleRow(
+            "Nhiệt độ trên thanh trạng thái", settings.statusBarTempEnabled,
+            { on -> enableNotice(on) { it.copy(statusBarTempEnabled = on) } },
+            subtitle = "Hiện con số ngay cạnh đồng hồ của máy"
+        )
+    }
+}
+
+@Composable
+private fun ThresholdSlider(
+    label: String,
+    value: Int,
+    unit: String,
+    range: ClosedFloatingPointRange<Float>,
+    step: Int,
+    onChange: (Int) -> Unit
+) {
+    Column {
+        Row {
+            Text(label, style = SolunaType.Body, modifier = Modifier.weight(1f))
+            Text("$value$unit", style = SolunaType.BodyStrong)
+        }
+        Slider(
+            value = value.toFloat().coerceIn(range),
+            onValueChange = { raw ->
+                val snapped = (raw / step).roundToInt() * step
+                if (snapped != value) onChange(snapped)
+            },
+            valueRange = range,
+            colors = solunaSliderColors()
+        )
+    }
+}
+
+@Composable
+private fun GoogleCalendarCard(state: SolunaUiState, resumeKey: Int, actions: SettingsActions, onCleanup: () -> Unit) {
+    val context = LocalContext.current
+    val settings = state.settings
+    val update = actions.onUpdateSettings
+    val granted = remember(resumeKey) { GoogleCalendarSyncManager.hasCalendarPermissions(context) }
+    val focus = LocalFocusManager.current
+    var keyword by rememberSaveable { mutableStateOf(settings.safeCalendarFilterKeyword()) }
+
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Lịch Google", icon = SolunaIcons.Sync)
+        ToggleRow(
+            "Đồng bộ hai chiều", settings.googleCalendarSyncEnabled,
+            { on -> if (on) actions.onSyncGoogle() else update { it.copy(googleCalendarSyncEnabled = false) } },
+            subtitle = if (granted) "Dùng lịch đã đăng nhập trên máy" else "Cần quyền đọc và ghi Lịch"
+        )
+        if (settings.googleCalendarSyncEnabled) {
+            ToggleRow("Đưa sự kiện Âm lịch lên Google", settings.googleCalendarPushLunar, { on -> update { it.copy(googleCalendarPushLunar = on) } })
+            ToggleRow("Đưa sự kiện Dương lịch lên Google", settings.isPushSolarEnabled(), { on -> update { it.copy(googleCalendarPushSolar = on) } })
+            ToggleRow("Lấy lịch hẹn 45 ngày tới", settings.googleCalendarPullEvents, { on ->
+                update { it.copy(googleCalendarPullEvents = on) }
+                actions.onRefreshGoogle()
+            })
+            if (state.googleCalendars.isNotEmpty()) {
+                val selected = settings.safeSelectedCalendarIds().toSet()
+                Text("Lịch dùng để đồng bộ", style = SolunaType.Label, color = SolunaColors.TextSoft)
+                state.googleCalendars.forEach { cal ->
+                    val active = cal.id in selected
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .clickable { showClockPicker = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).insetGlass(active = active)
+                            .clickable { actions.onToggleCalendar(cal.id) }.padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("App mở khi bấm vào Giờ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text(currentClockLabel, color = Color(0xFF9BDFFF), fontSize = 11.5.sp)
-                        }
-                        TextButton(onClick = {
-                            runCatching {
-                                context.startActivity(ClockAppHelper.buildClockLaunchIntent(context, settings.safeClockPackage()))
-                            }
-                        }) {
-                            Text("Mở thử", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    SettingSwitch(
-                        title = "Ngày lễ Dương lịch Việt Nam",
-                        subtitle = "Hiển thị 8/3, 30/4, 1/5, 2/9, 20/10, 20/11... trên Lịch & Morning Brief",
-                        checked = settings.isSolarHolidaysShown()
-                    ) { c -> onUpdateSettings { it.copy(showVietnameseSolarHolidays = c) } }
-
-                    // First day of week selector (Monday / Sunday)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(false to "Đầu tuần: Thứ 2", true to "Đầu tuần: Chủ Nhật").forEach { (isSun, lbl) ->
-                            val sel = settings.weekStartsSunday == isSun
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
-                                    .clickable { onUpdateSettings { it.copy(weekStartsSunday = isSun) } }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(lbl, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    SettingSwitch(
-                        title = "Hiệu ứng bầu trời sống động",
-                        subtitle = "Ánh nắng, hạt mưa nghiêng theo gió, sương và sao đêm nhẹ",
-                        checked = settings.isLiveAtmosphereEnabled()
-                    ) { c -> onUpdateSettings { it.copy(liveAtmosphereEnabled = c) } }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(false to "Gió: km/h", true to "Gió: m/s").forEach { (isMs, lbl) ->
-                            val sel = settings.windUnitMs == isMs
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(if (sel) Color(0xFF53CCF8) else Color.White.copy(alpha = 0.12f))
-                                    .clickable { onUpdateSettings { it.copy(windUnitMs = isMs) } }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(lbl, color = if (sel) Color(0xFF0A1931) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppIconVariant.entries.forEach { variant ->
-                            val selected = settings.safeIconVariant() == variant
-                            val previewRes = when (variant) {
-                                AppIconVariant.DEFAULT -> R.drawable.ic_launcher_art_default
-                                AppIconVariant.DARK -> R.drawable.ic_launcher_art_dark
-                                AppIconVariant.FROSTED -> R.drawable.ic_launcher_art_frosted
-                            }
-                            val shortName = when (variant) {
-                                AppIconVariant.DEFAULT -> "Azure"
-                                AppIconVariant.DARK -> "Obsidian"
-                                AppIconVariant.FROSTED -> "Frosted"
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.09f))
-                                    .clickable { onSwitchIcon(variant) }
-                                    .padding(vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Image(painter = painterResource(previewRes), contentDescription = shortName, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)))
-                                Text(shortName, color = Color.White, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Card 4: Quyền chạy nền ColorOS
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Quyền chạy nền ColorOS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    checklist.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .padding(horizontal = 11.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${if (item.isGranted) "✓ " else "• "}${item.title}",
-                                    color = if (item.isGranted) Color(0xFF9BFFB8) else Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(item.subtitle, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = {
-                                when (item.id) {
-                                    "battery" -> ColorOsPermissionHelper.openBatteryOptimizationSettings(context)
-                                    "autolaunch" -> ColorOsPermissionHelper.openColorOsAutoLaunch(context)
-                                    "location" -> onRequestLocationPerm()
-                                    "notification" -> onRequestNotificationPerm()
-                                }
-                            }) {
-                                Text(item.actionLabel, color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Card 5: Dữ liệu & Sao lưu
-        item {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Dữ liệu & Sao lưu", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-                    Text(
-                        text = if (expandWaqiBox) "Ẩn cấu hình trạm WAQI ▴" else "Tùy chọn: Gắn Token trạm quan trắc WAQI ▾",
-                        color = Color(0xFF7AD7FF),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { expandWaqiBox = !expandWaqiBox }
-                    )
-                    AnimatedVisibility(visible = expandWaqiBox) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = waqiInput,
-                                onValueChange = { waqiInput = it },
-                                label = { Text("WAQI Token (để trống dùng Open-Meteo)") },
-                                singleLine = true,
-                                colors = solunaGlassTextFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
+                        Column(Modifier.weight(1f)) {
+                            Text(cal.displayName, style = SolunaType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (cal.isWritable) cal.accountName else "Chỉ đọc", style = SolunaType.Label,
+                                color = SolunaColors.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
-                            Button(
-                                onClick = {
-                                    onUpdateSettings { it.copy(waqiToken = waqiInput.trim()) }
-                                    onRefreshWeather()
-                                },
-                                shape = RoundedCornerShape(99.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
-                            ) {
-                                Text("Lưu & Tải lại AQI", color = Color.White, fontSize = 12.sp)
-                            }
                         }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onExportBackup,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.24f))
-                        ) {
-                            Text("Xuất JSON", color = Color.White)
-                        }
-                        Button(
-                            onClick = onImportBackup,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF53CCF8))
-                        ) {
-                            Text("Khôi phục", color = Color(0xFF0A1931), fontWeight = FontWeight.Bold)
-                        }
+                        if (active) Icon(SolunaIcons.Check, contentDescription = "Đang chọn", modifier = Modifier.size(22.dp))
                     }
                 }
             }
+            OutlinedTextField(
+                value = keyword, onValueChange = { keyword = it },
+                label = { Text("Chỉ lấy lịch có chứa từ") },
+                supportingText = { Text("Để trống để lấy tất cả", style = SolunaType.Caption, color = SolunaColors.TextFaint) },
+                singleLine = true, textStyle = SolunaType.Body, shape = InnerShape, colors = solunaTextFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    update { it.copy(googleCalendarFilterKeyword = keyword.trim()) }
+                    actions.onRefreshGoogle()
+                    focus.clearFocus()
+                }),
+                modifier = Modifier.fillMaxWidth()
+            )
+            SolunaButton(
+                if (state.isSyncingCalendar) "Đang đồng bộ" else "Đồng bộ ngay",
+                {
+                    if (keyword.trim() != settings.safeCalendarFilterKeyword()) update { it.copy(googleCalendarFilterKeyword = keyword.trim()) }
+                    actions.onSyncGoogle()
+                },
+                enabled = !state.isSyncingCalendar, modifier = Modifier.fillMaxWidth()
+            )
         }
+        if (granted) ActionRow("Xoá sự kiện Soluna trên Google", onCleanup)
     }
+}
 
-    if (showCleanupConfirm) {
-        AlertDialog(
-            onDismissRequest = { showCleanupConfirm = false },
-            containerColor = Color(0xFF13223D),
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
-            title = { Text("Xóa sự kiện Soluna trên Google?") },
-            text = {
-                Text(
-                    "Thao tác này sẽ xóa toàn bộ các sự kiện mang thẻ [SolunaLunar] và [SolunaSolar] mà Soluna đã đẩy lên Lịch Google của bạn. Sự kiện lưu trong Soluna và các lịch cá nhân khác trên Google vẫn được giữ nguyên.",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showCleanupConfirm = false
-                    onCleanupSolunaGoogleEvents()
-                }) { Text("Xóa ngay", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCleanupConfirm = false }) { Text("Hủy", color = Color.White.copy(alpha = 0.8f)) }
-            }
+@Composable
+private fun AppearanceCard(settings: SolunaSettings, actions: SettingsActions, onPickClock: () -> Unit) {
+    val context = LocalContext.current
+    val update = actions.onUpdateSettings
+    val clockLabel = remember(settings.preferredClockPackage) { ClockAppHelper.getAppLabel(context, settings.safeClockPackage()) }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Hiển thị", icon = SolunaIcons.Palette)
+        ToggleRow(
+            "Bầu trời chuyển động", settings.isLiveAtmosphereEnabled(), { on -> update { it.copy(liveAtmosphereEnabled = on) } },
+            subtitle = "Mưa, sao, mây trôi theo thời tiết thật"
         )
-    }
+        ToggleRow("Hiện ngày lễ Việt Nam", settings.isSolarHolidaysShown(), { on -> update { it.copy(showVietnameseSolarHolidays = on) } })
+        Text("Tuần bắt đầu từ", style = SolunaType.Label, color = SolunaColors.TextSoft)
+        SegmentedPicker(listOf(false to "Thứ Hai", true to "Chủ Nhật"), settings.weekStartsSunday, { v -> update { it.copy(weekStartsSunday = v) } })
+        Text("Đơn vị gió", style = SolunaType.Label, color = SolunaColors.TextSoft)
+        SegmentedPicker(listOf(false to "km/h", true to "m/s"), settings.windUnitMs, { v -> update { it.copy(windUnitMs = v) } })
+        ActionRow("Chạm đồng hồ trên widget để mở", onPickClock, subtitle = clockLabel, icon = SolunaIcons.Alarm)
 
-    if (showClockPicker) {
-        val apps = remember { ClockAppHelper.getAvailableClockApps(context) }
-        AlertDialog(
-            onDismissRequest = { showClockPicker = false },
-            containerColor = Color(0xFF13223D),
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
-            title = { Text("Chọn ứng dụng Đồng hồ") },
-            text = {
+        Text("Biểu tượng app", style = SolunaType.Label, color = SolunaColors.TextSoft)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                Triple(AppIconVariant.DEFAULT, R.drawable.ic_launcher_art_default, "Xanh"),
+                Triple(AppIconVariant.DARK, R.drawable.ic_launcher_art_dark, "Tối"),
+                Triple(AppIconVariant.FROSTED, R.drawable.ic_launcher_art_frosted, "Sáng")
+            ).forEach { (variant, art, name) ->
+                val active = settings.safeIconVariant() == variant
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .insetGlass(active = active)
+                        .then(if (active) Modifier.border(1.5.dp, Color.White, InnerShape) else Modifier)
+                        .clickable { actions.onSwitchIcon(variant) }
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (settings.safeClockPackage().isBlank()) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
-                            .clickable {
-                                onUpdateSettings { it.copy(preferredClockPackage = "") }
-                                showClockPicker = false
-                            }
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Tự động (Đồng hồ ColorOS / Android)", color = Color.White, fontSize = 13.sp)
-                        if (settings.safeClockPackage().isBlank()) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
-                    }
-                    apps.forEach { app ->
-                        val selected = settings.safeClockPackage() == app.packageName
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.09f))
-                                .clickable {
-                                    onUpdateSettings { it.copy(preferredClockPackage = app.packageName) }
-                                    showClockPicker = false
-                                }
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text(app.packageName, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp)
-                            }
-                            if (selected) Text("✓", color = Color(0xFF7AD7FF), fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    Image(painterResource(art), contentDescription = null, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)))
+                    Text(name, style = SolunaType.Label)
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showClockPicker = false }) { Text("Đóng", color = Color(0xFF7AD7FF)) }
             }
+        }
+    }
+}
+
+@Composable
+private fun DataCard(settings: SolunaSettings, actions: SettingsActions) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var token by rememberSaveable { mutableStateOf(settings.safeWaqiToken()) }
+    val focus = LocalFocusManager.current
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        CardHeader("Dữ liệu", icon = SolunaIcons.Download)
+        Text("Bản sao lưu gồm cài đặt, địa điểm và toàn bộ sự kiện.", style = SolunaType.Body, color = SolunaColors.TextSoft)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SolunaButton("Sao lưu", actions.onExportBackup, icon = SolunaIcons.Upload, modifier = Modifier.weight(1f))
+            SolunaButton("Khôi phục", actions.onImportBackup, tone = ButtonTone.GLASS, icon = SolunaIcons.Download, modifier = Modifier.weight(1f))
+        }
+        ActionRow(
+            "Dùng trạm đo không khí WAQI", { expanded = !expanded },
+            subtitle = if (settings.safeWaqiToken().isBlank()) "Đang dùng Open-Meteo, không cần mã" else "Đã gắn mã riêng",
+            icon = SolunaIcons.Key
+        )
+        AnimatedVisibility(expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Số đo từ trạm mặt đất gần bạn, chính xác hơn mô hình. Xin mã miễn phí tại aqicn.org/data-platform/token.",
+                    style = SolunaType.Label, color = SolunaColors.TextSoft
+                )
+                OutlinedTextField(
+                    value = token, onValueChange = { token = it }, label = { Text("Mã WAQI") }, singleLine = true,
+                    textStyle = SolunaType.Body, shape = InnerShape, colors = solunaTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SolunaButton("Lưu mã", {
+                    actions.onUpdateSettings { it.copy(waqiToken = token.trim()) }
+                    actions.onRefreshWeather()
+                    focus.clearFocus()
+                    actions.onNotify(if (token.isBlank()) "Đã chuyển về Open-Meteo" else "Đã lưu mã, đang tải lại số liệu không khí")
+                }, tone = ButtonTone.GLASS, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutCard() {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CardHeader("Soluna $version", icon = SolunaIcons.Info)
+        Text(
+            "Thời tiết: Open-Meteo (CC BY 4.0), WAQI. Radar: RainViewer. Bản đồ: OpenStreetMap, CARTO. " +
+                "Phông chữ Be Vietnam Pro (OFL). Biểu tượng Material Icons (Apache 2.0). " +
+                "Âm lịch tính ngay trên máy theo múi giờ Việt Nam, không cần mạng.",
+            style = SolunaType.Label, color = SolunaColors.TextSoft
         )
     }
 }
 
 @Composable
-private fun TimeSlotChip(label: String, timeText: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
-        Text(timeText, color = Color(0xFF7AD7FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = Color.White.copy(alpha = 0.70f), fontSize = 11.sp)
+private fun ClockAppSheet(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    val apps = remember { ClockAppHelper.getAvailableClockApps(context) }
+    SolunaSheet(title = "Mở app nào khi chạm đồng hồ", onDismiss = onDismiss) {
+        (listOf("" to "Tự chọn đồng hồ của máy") + apps.map { it.packageName to it.label }).forEach { (pkg, label) ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).insetGlass(active = pkg == current)
+                    .clickable { onPick(pkg) }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, style = SolunaType.Body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (pkg == current) Icon(SolunaIcons.Check, contentDescription = "Đang chọn", modifier = Modifier.size(22.dp))
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

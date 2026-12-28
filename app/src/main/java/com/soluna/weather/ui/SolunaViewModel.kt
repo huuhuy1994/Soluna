@@ -17,16 +17,22 @@ import com.soluna.weather.data.repository.WeatherRepository
 import com.soluna.weather.util.AppIconManager
 import com.soluna.weather.widget.WidgetRenderer
 import com.soluna.weather.worker.NotificationHelper
+import com.soluna.weather.worker.SolunaAlarms
 import com.soluna.weather.worker.WeatherSyncWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -36,19 +42,25 @@ data class SolunaUiState(
     val weather: WeatherSnapshot? = null,
     val locationSnapshots: Map<String, WeatherSnapshot> = emptyMap(),
     val isLoading: Boolean = false,
-    val isOfflineFallback: Boolean = false,
+    /** Lần làm mới gần nhất không tới được máy chủ; số liệu đang hiện (nếu có) là của lần trước. */
+    val isOffline: Boolean = false,
+    val isLocating: Boolean = false,
     val statusMessage: String? = null,
     val searchResults: List<SavedLocation> = emptyList(),
     val googleCalendars: List<GoogleCalendarInfo> = emptyList(),
     val googleUpcomingEvents: List<GoogleUpcomingCalendarItem> = emptyList(),
     val isSyncingCalendar: Boolean = false,
-    val isSearching: Boolean = false
+    val isSearching: Boolean = false,
+    val searchFailed: Boolean = false
 )
 
 class SolunaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = WeatherRepository(application)
     private var widgetApplyJob: Job? = null
+    private var refreshJob: Job? = null
+    private var searchJob: Job? = null
+    private var lastRefreshAt = 0L
 
     private val _uiState = MutableStateFlow(
         SolunaUiState(
@@ -60,134 +72,183 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<SolunaUiState> = _uiState.asStateFlow()
 
-    init {
-        refreshWeather(force = true)
+    /** Gọi mỗi khi app trở lại màn hình, kể cả lần mở đầu tiên. */
+    fun onForeground() {
+        // Widget có thể đã đổi địa điểm hoặc cài đặt trong lúc app ở nền
+        val settings = repo.getSettings()
+        val cached = repo.getSmartCachedWeather(settings)
+        _uiState.update { it.copy(settings = settings, weather = cached ?: it.weather?.takeIf { w -> w.location.id == settings.currentLocation().id }) }
+        if (cached == null || cached.ageMillis() > WeatherRepository.MIN_REFRESH_GAP_MS) refreshWeather()
         refreshGoogleCalendarState()
     }
 
-    fun refreshWeather(force: Boolean = true) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, statusMessage = null)
-            val res = repo.refreshWeather(forceNetwork = force)
-            val snap = res.getOrNull() ?: repo.getSmartCachedWeather()
+    /** Gọi mỗi phút khi app đang mở: để màn hình sáng lâu thì số liệu vẫn tự mới. */
+    fun onMinuteTick() {
+        val weather = _uiState.value.weather ?: return
+        val sinceAttempt = System.currentTimeMillis() - lastRefreshAt
+        if (weather.ageMillis() > AUTO_REFRESH_MS && sinceAttempt > WeatherRepository.MIN_REFRESH_GAP_MS) refreshWeather()
+    }
+
+    fun refreshWeather() {
+        lastRefreshAt = System.currentTimeMillis()
+        // Đổi địa điểm liên tiếp: chỉ giữ lần cuối, để kết quả về muộn của nơi cũ không ghi đè
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val outcome = repo.refreshWeather(forceNetwork = true)
             val settings = repo.getSettings()
-            val allMap = repo.getAllLocationSnapshots()
-            _uiState.value = _uiState.value.copy(
-                weather = snap,
-                settings = settings,
-                locationSnapshots = allMap,
-                isLoading = false,
-                isOfflineFallback = res.isFailure,
-                statusMessage = if (res.isFailure) "Đang dùng bộ đệm ngoại tuyến 48h" else null
-            )
-            WidgetRenderer.updateAllWidgets(getApplication(), snap, settings)
-            NotificationHelper.updateStatusBarTemperature(getApplication(), snap, settings.statusBarTempEnabled)
+            val all = withContext(Dispatchers.IO) { repo.getAllLocationSnapshots() }
+            _uiState.update {
+                it.copy(
+                    weather = outcome.snapshot?.takeIf { w -> w.location.id == settings.currentLocation().id }
+                        ?: all[settings.currentLocation().id],
+                    settings = settings,
+                    locationSnapshots = all,
+                    isLoading = false,
+                    isOffline = !outcome.fetched
+                )
+            }
+            pushToSystem(settings)
+        }
+    }
+
+    /** Vẽ lại widget và thông báo nhiệt độ, luôn ở ngoài luồng giao diện. */
+    private fun pushToSystem(settings: SolunaSettings, delayMs: Long = 0L) {
+        widgetApplyJob?.cancel()
+        widgetApplyJob = viewModelScope.launch(Dispatchers.Default) {
+            if (delayMs > 0) delay(delayMs)
+            val weather = _uiState.value.weather
+            WidgetRenderer.updateAllWidgets(getApplication(), weather, settings)
+            NotificationHelper.updateStatusBarTemperature(getApplication(), weather, settings.statusBarTempEnabled)
+            SolunaAlarms.scheduleAll(getApplication(), settings)
         }
     }
 
     fun prefetchAllLocations() {
         viewModelScope.launch {
             val all = repo.prefetchOtherSavedLocations()
-            _uiState.value = _uiState.value.copy(locationSnapshots = all)
+            _uiState.update { it.copy(locationSnapshots = all) }
         }
     }
 
+    /** Chờ người dùng ngừng gõ rồi mới tìm; gõ tiếp thì bỏ yêu cầu cũ. */
     fun searchCities(query: String) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSearching = true)
-            val found = runCatching { repo.searchCity(query) }.getOrDefault(emptyList())
-            _uiState.value = _uiState.value.copy(searchResults = found, isSearching = false)
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _uiState.update { it.copy(searchResults = emptyList(), isSearching = false, searchFailed = false) }
+            return
         }
+        searchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearching = true, searchFailed = false) }
+            delay(350)
+            try {
+                val found = repo.searchCity(trimmed)
+                _uiState.update { it.copy(searchResults = found, isSearching = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(searchResults = emptyList(), isSearching = false, searchFailed = true) }
+            }
+        }
+    }
+
+    /** Hiện ngay số liệu đã lưu của nơi vừa chọn (nếu có), rồi mới tải bản mới. */
+    private fun showLocation(settings: SolunaSettings) {
+        _uiState.update {
+            it.copy(settings = settings, weather = repo.getSmartCachedWeather(settings), searchResults = emptyList(), isOffline = false)
+        }
+        refreshWeather()
     }
 
     fun addAndSelectLocation(loc: SavedLocation) {
-        val updated = repo.updateSettings { s ->
-            val existsIdx = s.safeLocations().indexOfFirst { it.id == loc.id }
-            if (existsIdx >= 0) {
-                s.copy(activeLocationIndex = existsIdx)
-            } else {
-                val newList = s.safeLocations() + loc
-                s.copy(savedLocations = newList, activeLocationIndex = newList.lastIndex)
+        showLocation(
+            repo.updateSettings { s ->
+                val existing = s.safeLocations().indexOfFirst { it.id == loc.id }
+                if (existing >= 0) {
+                    s.copy(activeLocationIndex = existing)
+                } else {
+                    val list = s.safeLocations() + loc
+                    s.copy(savedLocations = list, activeLocationIndex = list.lastIndex)
+                }
             }
-        }
-        _uiState.value = _uiState.value.copy(settings = updated, searchResults = emptyList())
-        refreshWeather(force = true)
+        )
     }
 
     fun selectLocationIndex(index: Int) {
-        val updated = repo.updateSettings { s ->
-            s.copy(activeLocationIndex = index.coerceIn(0, (s.safeLocations().size - 1).coerceAtLeast(0)))
-        }
-        _uiState.value = _uiState.value.copy(settings = updated)
-        refreshWeather(force = true)
+        if (index == _uiState.value.settings.safeActiveIndex()) return
+        showLocation(repo.updateSettings { s -> s.copy(activeLocationIndex = index.coerceIn(0, s.safeLocations().lastIndex)) })
     }
 
     fun removeLocation(index: Int) {
+        val before = _uiState.value.settings
+        val removed = before.safeLocations().getOrNull(index) ?: return
         val updated = repo.updateSettings { s ->
-            if (s.safeLocations().size <= 1) s
-            else {
-                val mutable = s.safeLocations().toMutableList()
-                mutable.removeAt(index)
-                s.copy(
-                    savedLocations = mutable,
-                    activeLocationIndex = s.activeLocationIndex.coerceIn(0, mutable.lastIndex)
-                )
-            }
+            val list = s.safeLocations()
+            if (list.size <= 1) return@updateSettings s
+            val activeId = s.currentLocation().id
+            val remaining = list.filterNot { it.id == removed.id }
+            // Giữ nguyên nơi đang xem dù vị trí của nó trong danh sách đã dịch đi
+            val newActive = remaining.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
+                ?: index.coerceIn(0, remaining.lastIndex)
+            s.copy(savedLocations = remaining, activeLocationIndex = newActive)
         }
-        _uiState.value = _uiState.value.copy(settings = updated)
-        refreshWeather(force = true)
+        repo.storage.removeCachedWeather(removed.id)
+        if (updated.currentLocation().id == before.currentLocation().id) {
+            _uiState.update { it.copy(settings = updated, locationSnapshots = it.locationSnapshots - removed.id) }
+        } else {
+            showLocation(updated)
+        }
     }
 
     fun detectGpsLocation() {
+        if (_uiState.value.isLocating) return
         viewModelScope.launch {
+            _uiState.update { it.copy(isLocating = true, statusMessage = "Đang xác định vị trí của bạn") }
             val detected = repo.detectAndPinGpsLocation()
+            _uiState.update { it.copy(isLocating = false) }
             if (detected != null) {
-                _uiState.value = _uiState.value.copy(
-                    settings = repo.getSettings(),
-                    statusMessage = "Đã cập nhật vị trí GPS: ${detected.name}"
-                )
-                refreshWeather(force = true)
+                showLocation(repo.getSettings())
+                notify("Đang xem thời tiết ở ${detected.name}")
             } else {
-                _uiState.value = _uiState.value.copy(
-                    statusMessage = "Chưa lấy được GPS. Hãy cấp quyền vị trí trong Cài đặt."
-                )
+                notify("Chưa xác định được vị trí. Hãy bật Vị trí trên máy rồi thử lại.")
             }
         }
+    }
+
+    fun notify(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
     }
 
     fun updateWidgetStyle(transform: (WidgetStyleConfig) -> WidgetStyleConfig) {
         val updated = repo.updateSettings { s -> s.copy(widgetStyle = transform(s.safeWidgetStyle())) }
-        _uiState.value = _uiState.value.copy(settings = updated)
-        widgetApplyJob?.cancel()
-        widgetApplyJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(140)
-            WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, updated)
-        }
-    }
-
-    fun applyWidgetsNow() {
-        widgetApplyJob?.cancel()
-        val s = _uiState.value.settings
-        viewModelScope.launch(Dispatchers.IO) {
-            WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, s)
-        }
-        _uiState.value = _uiState.value.copy(statusMessage = "Đã áp dụng phong cách ra toàn bộ Widget!")
+        _uiState.update { it.copy(settings = updated) }
+        pushToSystem(updated, delayMs = 160)
     }
 
     fun updateSettings(transform: (SolunaSettings) -> SolunaSettings) {
+        val before = _uiState.value.settings
         val updated = repo.updateSettings(transform)
-        _uiState.value = _uiState.value.copy(settings = updated)
-        WeatherSyncWorker.schedulePeriodic(getApplication(), updated.refreshIntervalMinutes)
-        NotificationHelper.updateStatusBarTemperature(
-            getApplication(), _uiState.value.weather, updated.statusBarTempEnabled
-        )
-        WidgetRenderer.updateAllWidgets(getApplication(), _uiState.value.weather, updated)
+        _uiState.update { it.copy(settings = updated) }
+        if (before.refreshIntervalMinutes != updated.refreshIntervalMinutes) {
+            WeatherSyncWorker.schedulePeriodic(getApplication(), updated.refreshIntervalMinutes)
+        }
+        // Vừa hẹn lại một giờ nhắc còn chưa tới trong hôm nay thì cho phép nhắc thêm một lần
+        val reminderChanged = before.safeReminderHour() != updated.safeReminderHour() ||
+            before.safeReminderMinute() != updated.safeReminderMinute() ||
+            before.isEventReminderEnabled() != updated.isEventReminderEnabled() ||
+            before.isFullMoonReminderEnabled() != updated.isFullMoonReminderEnabled()
+        if (reminderChanged && LocalTime.of(updated.safeReminderHour(), updated.safeReminderMinute()).isAfter(LocalTime.now())) {
+            repo.storage.setLastReminderDate("")
+        }
+        // Kéo thanh trượt gọi hàm này hàng chục lần mỗi giây, nên gom lại một lần vẽ
+        pushToSystem(updated, delayMs = 160)
     }
 
     fun switchAppIcon(variant: AppIconVariant) {
         AppIconManager.applyIconVariant(getApplication(), variant)
         updateSettings { it.copy(iconVariant = variant) }
-        _uiState.value = _uiState.value.copy(statusMessage = "Đã đổi biểu tượng sang ${variant.label}")
+        notify("Đã đổi biểu tượng. Màn hình chính có thể mất vài giây để cập nhật.")
     }
 
     // --- Lunar Events ---
@@ -290,9 +351,10 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
             minute = if (item.isAllDay) 0 else dt.minute,
             remindBefore = 1,
             note = item.location.ifBlank { "Đồng bộ từ Lịch Google" },
-            googleEventId = if (item.eventId > 0L) item.eventId.toString() else null
+            // Một lần của sự kiện lặp không nên nối với bản gốc: đồng bộ sau sẽ kéo nó về ngày đầu tiên
+            googleEventId = item.eventId.takeIf { it > 0L && !item.isRecurring }?.toString()
         )
-        _uiState.value = _uiState.value.copy(statusMessage = "Đã lưu '${item.title}' vào sự kiện Dương lịch!")
+        notify("Đã lưu \"${item.title}\" vào sự kiện Dương lịch")
     }
 
     fun updateSolarEvent(
@@ -357,20 +419,18 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     fun exportBackupJson(): String = repo.storage.exportBackupJson()
 
     fun importBackupJson(json: String) {
-        val res = repo.storage.importBackupJson(json)
-        res.onSuccess { restored ->
-            _uiState.value = _uiState.value.copy(
-                settings = restored,
-                statusMessage = "Khôi phục cấu hình & sự kiện thành công!"
-            )
-            refreshWeather(force = true)
+        repo.storage.importBackupJson(json).onSuccess { restored ->
+            WeatherSyncWorker.schedulePeriodic(getApplication(), restored.refreshIntervalMinutes)
+            runCatching { AppIconManager.applyIconVariant(getApplication(), restored.safeIconVariant()) }
+            showLocation(restored)
+            notify("Đã khôi phục cài đặt và sự kiện")
         }.onFailure {
-            _uiState.value = _uiState.value.copy(statusMessage = "File sao lưu không hợp lệ.")
+            notify("Tệp này không phải bản sao lưu Soluna")
         }
     }
 
     fun clearStatusMessage() {
-        _uiState.value = _uiState.value.copy(statusMessage = null)
+        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun toggleSelectedGoogleCalendar(calId: Long) {
@@ -402,60 +462,57 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
                 GoogleCalendarSyncManager.fetchUpcomingGoogleEvents(ctx, targets, 45, s.safeCalendarFilterKeyword())
             } else emptyList()
             repo.storage.saveCachedGoogleEvents(upcoming)
-            _uiState.value = _uiState.value.copy(googleCalendars = cals, googleUpcomingEvents = upcoming)
-            WidgetRenderer.updateAllWidgets(ctx, _uiState.value.weather, s)
+            _uiState.update { it.copy(googleCalendars = cals, googleUpcomingEvents = upcoming) }
+            pushToSystem(repo.getSettings())
         }
     }
 
-    fun syncGoogleCalendarNow(
-        pushLunar: Boolean? = null,
-        pushSolar: Boolean? = null,
-        pullEvents: Boolean? = null,
-        silent: Boolean = false
-    ) {
+    /** Hai lượt đồng bộ chạy chồng nhau sẽ tạo sự kiện trùng trên Google, nên xếp hàng lần lượt. */
+    private val calendarMutex = Mutex()
+
+    fun syncGoogleCalendarNow(silent: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
-            val s = _uiState.value.settings
             if (!GoogleCalendarSyncManager.hasCalendarPermissions(ctx)) {
-                if (!silent) {
-                    _uiState.value = _uiState.value.copy(statusMessage = "Hãy cấp quyền Lịch để đồng bộ với Google")
-                }
+                if (!silent) notify("Hãy cấp quyền Lịch để đồng bộ với Google")
                 return@launch
             }
-            _uiState.value = _uiState.value.copy(isSyncingCalendar = true)
-            val doPushLunar = pushLunar ?: s.googleCalendarPushLunar
-            val doPushSolar = pushSolar ?: s.isPushSolarEnabled()
-            val doPull = pullEvents ?: s.googleCalendarPullEvents
-            val res = GoogleCalendarSyncManager.syncWithGoogleCalendar(
-                context = ctx,
-                calendarIds = s.safeSelectedCalendarIds(),
-                lunarEvents = s.safeLunarEvents(),
-                solarEvents = s.safeSolarEvents(),
-                pushLunarEvents = doPushLunar,
-                pushSolarEvents = doPushSolar,
-                pullUpcomingEvents = doPull,
-                filterKeyword = s.safeCalendarFilterKeyword()
-            )
-            res.onSuccess { syncRes ->
-                val cals = GoogleCalendarSyncManager.getAvailableCalendars(ctx)
-                repo.storage.saveCachedGoogleEvents(syncRes.pulledEvents)
-                var latestSettings = _uiState.value.settings
-                syncRes.updatedLinkedSolarEvents?.let { reconciled ->
-                    latestSettings = repo.updateSettings { it.copy(solarEvents = reconciled) }
+            calendarMutex.withLock {
+                val s = repo.getSettings()
+                _uiState.update { it.copy(isSyncingCalendar = true) }
+                GoogleCalendarSyncManager.syncWithGoogleCalendar(
+                    context = ctx,
+                    calendarIds = s.safeSelectedCalendarIds(),
+                    lunarEvents = s.safeLunarEvents(),
+                    solarEvents = s.safeSolarEvents(),
+                    pushLunarEvents = s.googleCalendarPushLunar,
+                    pushSolarEvents = s.isPushSolarEnabled(),
+                    pullUpcomingEvents = s.googleCalendarPullEvents,
+                    filterKeyword = s.safeCalendarFilterKeyword()
+                ).onSuccess { result ->
+                    repo.storage.saveCachedGoogleEvents(result.pulledEvents)
+                    val calendars = GoogleCalendarSyncManager.getAvailableCalendars(ctx)
+                    val settings = result.updatedLinkedSolarEvents
+                        ?.let { changed -> repo.updateSettings { it.mergeSolarEvents(changed) } }
+                        ?: repo.getSettings()
+                    _uiState.update {
+                        it.copy(
+                            settings = settings,
+                            isSyncingCalendar = false,
+                            googleCalendars = calendars,
+                            googleUpcomingEvents = result.pulledEvents,
+                            statusMessage = if (silent) it.statusMessage else result.statusSummary
+                        )
+                    }
+                    pushToSystem(settings)
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSyncingCalendar = false,
+                            statusMessage = if (silent) it.statusMessage else (err.message ?: "Chưa đồng bộ được Lịch Google. Thử lại sau.")
+                        )
+                    }
                 }
-                _uiState.value = _uiState.value.copy(
-                    settings = latestSettings,
-                    isSyncingCalendar = false,
-                    googleCalendars = cals,
-                    googleUpcomingEvents = syncRes.pulledEvents,
-                    statusMessage = if (silent) null else syncRes.statusSummary
-                )
-                WidgetRenderer.updateAllWidgets(ctx, _uiState.value.weather, latestSettings)
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    isSyncingCalendar = false,
-                    statusMessage = if (silent) null else (err.message ?: "Đồng bộ Lịch Google thất bại")
-                )
             }
         }
     }
@@ -463,16 +520,17 @@ class SolunaViewModel(application: Application) : AndroidViewModel(application) 
     fun cleanupAllSolunaGoogleEvents() {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
-            val res = GoogleCalendarSyncManager.deleteAllSolunaEvents(ctx)
-            res.onSuccess { count ->
-                _uiState.value = _uiState.value.copy(
-                    statusMessage = if (count > 0) "Đã xóa $count sự kiện do Soluna tạo trên Google" else "Không có sự kiện nào của Soluna trên Lịch Google"
-                )
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    statusMessage = err.message ?: "Không thể xóa sự kiện trên Lịch Google"
-                )
+            calendarMutex.withLock {
+                GoogleCalendarSyncManager.deleteAllSolunaEvents(ctx).onSuccess { count ->
+                    notify(if (count > 0) "Đã xoá $count sự kiện Soluna trên Google" else "Không có sự kiện nào của Soluna trên Lịch Google")
+                }.onFailure { err ->
+                    notify(err.message ?: "Chưa xoá được sự kiện trên Lịch Google. Thử lại sau.")
+                }
             }
         }
+    }
+
+    private companion object {
+        const val AUTO_REFRESH_MS = 20 * 60 * 1000L
     }
 }

@@ -50,7 +50,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.Soluna" />
+            android:theme="@style/Theme.Soluna"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Icon Variant 1: Default Liquid Azure -->
         <activity-alias
@@ -246,18 +247,22 @@
                 android:resource="@xml/widget_info_month_5x3" />
         </receiver>
 
-        <!-- Boot & Midnight Date Change Receiver -->
+        <!-- Khởi động lại máy, cập nhật app, đổi giờ hoặc múi giờ -->
         <receiver
             android:name=".worker.ScreenUnlockReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Qua ngày mới, bản tin sáng và nhắc sự kiện -->
+        <receiver
+            android:name=".worker.SolunaAlarmReceiver"
+            android:exported="false" />
 
         <!-- Quick Settings Tile -->
         <service
@@ -269,6 +274,10 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+            <!-- Cho phép worker đẩy số liệu mới vào ô, nếu không ô sẽ kẹt ở "Đang cập nhật..." -->
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
         </service>
     </application>
 </manifest>
