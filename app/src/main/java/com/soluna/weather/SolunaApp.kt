@@ -20,6 +20,7 @@ class SolunaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.soluna.weather.core.update.AutoUpdate.start(this)
         NotificationHelper.createChannels(this)
         val settings = WeatherRepository(this).getSettings()
         WeatherSyncWorker.schedulePeriodic(this, settings.refreshIntervalMinutes)

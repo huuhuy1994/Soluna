@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -97,6 +99,9 @@ fun Modifier.liquidGlass(shape: Shape, depth: Float = 0.34f): Modifier = this
         }
     }
 
+/** Đúng khi thẻ nằm trong một ô lưới đã mở: ô lo phần kính và tiêu đề, thẻ chỉ còn nội dung. */
+val LocalInsideTile = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -106,6 +111,10 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (LocalInsideTile.current) {
+        Column(modifier = modifier, verticalArrangement = verticalArrangement, content = content)
+        return
+    }
     val base = modifier.liquidGlass(shape)
     Column(
         modifier = (if (onClick != null) base.clickable(onClick = onClick) else base).padding(contentPadding),
@@ -122,6 +131,7 @@ fun CardHeader(
     icon: ImageVector? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
+    if (LocalInsideTile.current) return
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -230,42 +240,28 @@ fun <T> SegmentedPicker(
     modifier: Modifier = Modifier
 ) {
     val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    val slide by animateFloatAsState(index.toFloat(), spring(dampingRatio = 0.78f, stiffness = 420f), label = "segment")
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlass(PillShape, depth = 0.20f)
-            .padding(4.dp)
-            .drawBehind {
-                // Viên trắng trượt và giãn nhẹ theo hướng đi, như giọt kính trên dock
-                val gap = 4.dp.toPx()
-                val w = (size.width - gap * (options.size - 1)) / options.size
-                val stretch = (kotlin.math.abs(slide - index)).coerceAtMost(1f) * w * 0.14f
-                val left = (w + gap) * slide - stretch / 2
-                drawRoundRect(
-                    Color.White, topLeft = Offset(left.coerceIn(0f, size.width - w), 0f),
-                    size = Size((w + stretch).coerceAtMost(size.width), size.height), cornerRadius = CornerRadius(size.height / 2)
-                )
+    val latest = androidx.compose.runtime.rememberUpdatedState(options to onSelect)
+    val labels = options.map { it.second }
+    // Cùng giọt kính với dock: chạm để chọn, hoặc giữ rồi kéo
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier.fillMaxWidth().height(48.dp),
+        factory = { context ->
+            LiquidDockView(context).apply {
+                compact = true
+                iconSizePx = 0f
+                labelSizePx = 13.5f * resources.displayMetrics.scaledDensity.coerceAtMost(resources.displayMetrics.density * 1.2f)
+                androidx.core.content.res.ResourcesCompat.getFont(context, com.soluna.weather.R.font.be_vietnam_pro_medium)?.let { labelTypeface = it }
+                setStyle(LiquidStyle.of(dark = true, accent = SolunaColors.Sol.toArgb(), content = Color.White.toArgb()).inline())
+                tag = labels
+                setTabs(labels.map { LiquidDockView.Tab(it, null) }, index)
+                this.onSelect = { k -> latest.value.first.getOrNull(k)?.let { latest.value.second(it.first) } }
             }
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            val ink by animateColorAsState(if (active) SolunaColors.Ink else Color.White, label = "segmentInk")
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(PillShape)
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(value) })
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, style = SolunaType.Label, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        },
+        update = { bar ->
+            if (bar.tag != labels) { bar.tag = labels; bar.setTabs(labels.map { LiquidDockView.Tab(it, null) }, index) }
+            bar.select(index)
         }
-    }
+    )
 }
 
 /** Viền bắt sáng chéo cho nút đặc màu. */
