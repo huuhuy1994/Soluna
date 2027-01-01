@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,7 +40,7 @@ fun SkyCanvas(
         val rnd = Random(20)
         List(90) { Particle(rnd.nextFloat(), rnd.nextFloat(), 0.7f + rnd.nextFloat() * 0.6f, rnd.nextFloat(), rnd.nextFloat()) }
     }
-    val seconds = rememberSkyClock(enabled)
+    val seconds = rememberSkyClock(enabled, if (sky.scene == SkyScene.RAIN || sky.scene == SkyScene.STORM || sky.scene == SkyScene.SNOW) 32_000_000L else 66_000_000L)
     val wind = (windSpeedKmh.toFloat() / 45f).coerceIn(0f, 1f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -63,21 +64,18 @@ fun SkyCanvas(
 }
 
 @Composable
-private fun rememberSkyClock(enabled: Boolean): State<Float> {
+private fun rememberSkyClock(enabled: Boolean, step: Long): State<Float> {
     val seconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(enabled) {
+    // Sao và mây trôi chậm nên 15 khung mỗi giây là đủ mượt; mưa và tuyết cần gấp đôi
+    LaunchedEffect(enabled, step) {
         if (!enabled) return@LaunchedEffect
         var last = 0L
         while (true) {
-            withFrameNanos { now ->
-                if (last == 0L) last = now
-                val dt = now - last
-                if (dt >= 32_000_000L) {
-                    // Bỏ qua khoảng nghỉ dài (app vừa quay lại) để hình không nhảy
-                    seconds.floatValue += (dt / 1_000_000_000f).coerceAtMost(0.1f)
-                    last = now
-                }
-            }
+            val now = withFrameNanos { it }
+            // Bỏ qua khoảng nghỉ dài (app vừa quay lại) để hình không nhảy
+            if (last != 0L) seconds.floatValue += ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
+            last = now
+            delay(step / 1_000_000L - 6L)
         }
     }
     return seconds

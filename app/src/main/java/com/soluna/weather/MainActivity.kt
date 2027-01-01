@@ -35,6 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import com.soluna.weather.core.update.AutoUpdate
 import com.soluna.weather.ui.components.ConfirmDialog
 import com.soluna.weather.ui.components.liquidBackdrop
@@ -271,6 +273,8 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
         val stateHolder = rememberSaveableStateHolder()
         AnimatedContent(
             targetState = activeTab,
+            // Giữ nội dung thành một ảnh: bầu trời động ở dưới không bắt mọi tấm kính phải vẽ lại từng khung
+            modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
             transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(tween(260)) { it / 8 * direction } + fadeIn(tween(220)))
