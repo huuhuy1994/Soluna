@@ -47,7 +47,7 @@ import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ActionRow
 import com.soluna.weather.ui.components.ButtonTone
 import com.soluna.weather.core.update.AutoUpdate
-import com.soluna.weather.ui.components.BentoTiles
+import com.soluna.weather.ui.components.GlassTiles
 import com.soluna.weather.ui.components.CardHeader
 import com.soluna.weather.ui.components.TileSpec
 import com.soluna.weather.ui.components.ConfirmDialog
@@ -107,26 +107,27 @@ fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsAction
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Text("Cài đặt", style = SolunaType.Screen, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)) }
+        item { Text("Cài đặt", style = SolunaType.Screen, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp)) }
         item {
             val context = androidx.compose.ui.platform.LocalContext.current
             val granted = remember(resumeKey) { ColorOsPermissionHelper.getChecklist(context).let { list -> list.count { it.isGranted == true } to list.size } }
             var updateText by remember { mutableStateOf<String?>(null) }
             val updateStatus = remember(resumeKey, updateText) { AutoUpdate.status(context) }
             val noticesOn = listOf(settings.isEventReminderEnabled(), settings.isFullMoonReminderEnabled(), settings.morningBriefEnabled).count { it }
+            var autoUpdate by remember(resumeKey) { mutableStateOf(AutoUpdate.enabled(context)) }
             val tiles = listOf(
-                TileSpec("update", "Tự cập nhật", SolunaIcons.Refresh, if (AutoUpdate.canInstall(context)) SolunaColors.Good else SolunaColors.Warn, updateText ?: updateStatus) {
-                    var on by remember { mutableStateOf(AutoUpdate.enabled(context)) }
+                TileSpec("update", "Tự cập nhật", SolunaIcons.Refresh, if (AutoUpdate.canInstall(context)) SolunaColors.Lunar else SolunaColors.Warn, updateText ?: updateStatus,
+                    switch = autoUpdate to { on: Boolean -> autoUpdate = on; AutoUpdate.setEnabled(context, on) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ToggleRow("Tự cập nhật trong nền", on, { on = it; AutoUpdate.setEnabled(context, it) }, subtitle = "Tự tải và tự cài khi bạn không mở Soluna. Sự kiện, widget và cài đặt giữ nguyên.")
+                        Text("Tự tải và tự cài khi bạn không mở Soluna. Sự kiện, widget và cài đặt giữ nguyên.", style = SolunaType.Body, color = SolunaColors.TextSoft)
                         if (AutoUpdate.canInstall(context)) SolunaButton("Cập nhật ngay", {
                             AutoUpdate.checkNow(context) { state, _, text -> updateText = if (state == AutoUpdate.LATEST) null else text }
                         }, modifier = Modifier.fillMaxWidth())
                         else SolunaButton("Cho phép cài bản mới", { AutoUpdate.openPermission(context) }, modifier = Modifier.fillMaxWidth())
                     }
                 },
-                TileSpec("perm", "Để widget luôn chạy", SolunaIcons.Battery, if (granted.first == granted.second) SolunaColors.Good else SolunaColors.Warn, "${granted.first}/${granted.second} quyền đã cấp") { PermissionsCard(resumeKey, actions) },
-                TileSpec("remind", "Nhắc nhở", SolunaIcons.Bell, SolunaColors.Sol, "Đang bật $noticesOn/3") {
+                TileSpec("perm", "Để widget luôn chạy", SolunaIcons.Battery, if (granted.first == granted.second) SolunaColors.Lunar else SolunaColors.Warn, "${granted.first}/${granted.second} quyền đã cấp", value = if (granted.first < granted.second) "Cấp nốt" else null) { PermissionsCard(resumeKey, actions) },
+                TileSpec("remind", "Nhắc nhở", SolunaIcons.Bell, SolunaColors.Lunar, "Đang bật $noticesOn/3") {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         CardHeader("Nhắc nhở", icon = SolunaIcons.Bell)
                         ToggleRow(
@@ -160,8 +161,9 @@ fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsAction
                         }
                     }
                 },
-                TileSpec("alert", "Cảnh báo thời tiết", SolunaIcons.Umbrella, SolunaColors.Rain, if (settings.earlyRainAqiAlerts) "Đang bật" else "Đang tắt") { AlertsCard(settings, update, ::enableNotice) },
-                TileSpec("day", "Lịch trình trong ngày", SolunaIcons.Schedule, SolunaColors.Solar, "Tải số liệu mỗi ${if (settings.refreshIntervalMinutes >= 60) "${settings.refreshIntervalMinutes / 60} giờ" else "${settings.refreshIntervalMinutes} phút"}") {
+                TileSpec("alert", "Cảnh báo thời tiết", SolunaIcons.Umbrella, SolunaColors.Lunar, "Mưa, không khí xấu, trời lạnh",
+                    switch = settings.earlyRainAqiAlerts to { on: Boolean -> enableNotice(on) { it.copy(earlyRainAqiAlerts = on) } }) { AlertsCard(settings, update, ::enableNotice) },
+                TileSpec("day", "Lịch trình trong ngày", SolunaIcons.Schedule, SolunaColors.Lunar, "Tải số liệu mỗi ${if (settings.refreshIntervalMinutes >= 60) "${settings.refreshIntervalMinutes / 60} giờ" else "${settings.refreshIntervalMinutes} phút"}") {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         CardHeader("Lịch trình trong ngày", icon = SolunaIcons.Schedule)
                         ToggleRow(
@@ -203,14 +205,18 @@ fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsAction
                         )
                     }
                 },
-                TileSpec("google", "Lịch Google", SolunaIcons.Sync, SolunaColors.Solar, "Đồng bộ sự kiện và ngày Âm") { GoogleCalendarCard(state, resumeKey, actions, onCleanup = { showCleanup = true }) },
+                TileSpec("google", "Lịch Google", SolunaIcons.Sync, SolunaColors.Lunar, "Đồng bộ sự kiện và ngày Âm") { GoogleCalendarCard(state, resumeKey, actions, onCleanup = { showCleanup = true }) },
                 TileSpec("look", "Hiển thị", SolunaIcons.Palette, SolunaColors.Lunar, "Đơn vị gió, đồng hồ") { AppearanceCard(settings, actions, onPickClock = { showClockPicker = true }) },
-                TileSpec("data", "Dữ liệu", SolunaIcons.Download, SolunaColors.Good, "Sao lưu và khôi phục") { DataCard(settings, actions) },
-                TileSpec("about", "Giới thiệu", SolunaIcons.Info, SolunaColors.TextSoft, "Phiên bản ${AutoUpdate.version(context)}") { AboutCard() }
+                TileSpec("data", "Dữ liệu", SolunaIcons.Download, SolunaColors.Lunar, "Sao lưu và khôi phục") { DataCard(settings, actions) },
+                TileSpec("about", "Giới thiệu", SolunaIcons.Info, SolunaColors.Lunar, "Phiên bản ${AutoUpdate.version(context)}") { AboutCard() }
             )
             var opened by rememberSaveable { mutableStateOf("") }
             val set = opened.split(",").filter { it.isNotEmpty() }.toSet()
-            BentoTiles(tiles, set, { id -> opened = (if (id in set) set - id else set + id).joinToString(",") })
+            val toggle = { id: String -> opened = (if (id in set) set - id else set + id).joinToString(",") }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                GlassTiles(tiles.take(2), set, toggle)
+                GlassTiles(tiles.drop(2), set, toggle)
+            }
         }
     }
 
@@ -278,10 +284,6 @@ private fun AlertsCard(
 ) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader("Cảnh báo thời tiết", icon = SolunaIcons.Umbrella)
-        ToggleRow(
-            "Báo trước mưa, lạnh, không khí xấu", settings.earlyRainAqiAlerts,
-            { on -> enableNotice(on) { it.copy(earlyRainAqiAlerts = on) } }
-        )
         AnimatedVisibility(settings.earlyRainAqiAlerts) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ThresholdSlider("Báo mưa khi khả năng từ", settings.rainAlertThreshold.takeIf { it > 0 } ?: 65, "%", 30f..90f, 5) { v ->

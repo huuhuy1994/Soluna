@@ -68,36 +68,14 @@ val CardShape = RoundedCornerShape(28.dp)
 val InnerShape = RoundedCornerShape(18.dp)
 val PillShape = RoundedCornerShape(percent = 50)
 
-/**
- * Mặt kính lỏng, cùng quy tắc ánh sáng với dock: lớp nền tối giữ độ tương phản cho chữ trắng, viền sáng ở góc
- * trên trái và dưới phải, tối ở hai góc còn lại, kèm quầng mỏng chạy sát mép trong.
- */
-fun Modifier.liquidGlass(shape: Shape, depth: Float = 0.34f): Modifier = this
-    .clip(shape)
-    .drawWithCache {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val reach = minOf(size.width, size.height * 2.4f)
-        val rim = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.50f),
-            0.42f to Color.White.copy(alpha = 0.09f),
-            0.70f to Color.White.copy(alpha = 0.07f),
-            1f to Color.White.copy(alpha = 0.30f),
-            start = Offset.Zero,
-            end = Offset(reach, size.height),
-            tileMode = TileMode.Mirror
-        )
-        val body = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.055f))
-        )
-        val line = 0.85.dp.toPx()
-        onDrawBehind {
-            drawRect(Color(0xFF081126).copy(alpha = depth))
-            drawRect(body)
-            // Nét vẽ nằm giữa đường biên nên phần ngoài bị cắt, chỉ còn nửa trong
-            for (i in 1..3) drawOutline(outline, Color.White.copy(alpha = 0.022f), style = Stroke(line * 3.6f * i))
-            drawOutline(outline, rim, style = Stroke(line * 2))
-        }
-    }
+/** Mặt kính lỏng: bẻ cong dải sáng của nền trời ở mép, phủ xanh đen rất nhẹ cho chữ trắng rõ. [depth] lớn thì đậm hơn. */
+fun Modifier.liquidGlass(shape: Shape, depth: Float = 0.34f): Modifier = glass(shape, GlassTone.card(depth))
+
+/** Giọt kính đánh dấu mục đang chọn. */
+fun Modifier.liquidLens(shape: Shape = PillShape): Modifier = glass(shape, GlassTone.Lens)
+
+/** Giọt kính màu nắng cho việc chính của màn hình. */
+fun Modifier.solGlass(shape: Shape = PillShape): Modifier = glass(shape, GlassTone.Sol)
 
 /** Đúng khi thẻ nằm trong một ô lưới đã mở: ô lo phần kính và tiêu đề, thẻ chỉ còn nội dung. */
 val LocalInsideTile = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -158,7 +136,7 @@ fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints 
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
-/** Nút tròn trên nền trời. Vùng chạm luôn đủ 48dp dù hình tròn chỉ 42dp. */
+/** Nút tròn trên nền trời. Vùng chạm luôn đủ 48dp. */
 @Composable
 fun GlassIconButton(
     icon: ImageVector,
@@ -166,7 +144,7 @@ fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    size: Dp = 42.dp
+    size: Dp = 46.dp
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -204,19 +182,17 @@ fun SolunaButton(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
-    val container = when (tone) {
-        ButtonTone.PRIMARY -> Color.White
-        ButtonTone.GLASS -> Color.White.copy(alpha = 0.14f)
-        ButtonTone.DANGER -> SolunaColors.Danger
-    }
     val ink = if (tone == ButtonTone.GLASS) Color.White else SolunaColors.Ink
     Row(
         modifier = modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .heightIn(min = 48.dp)
             .then(
-                if (tone == ButtonTone.GLASS) Modifier.liquidGlass(PillShape, depth = 0.10f)
-                else Modifier.clip(PillShape).background(container).liquidRim(PillShape)
+                when (tone) {
+                    ButtonTone.PRIMARY -> Modifier.solGlass()
+                    ButtonTone.GLASS -> Modifier.liquidGlass(PillShape, depth = 0.06f)
+                    ButtonTone.DANGER -> Modifier.glass(PillShape, GlassTone.Danger)
+                }
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -231,7 +207,7 @@ fun SolunaButton(
     }
 }
 
-/** Chọn một trong vài mục. Mục đang chọn là viên trắng đặc, nhìn thoáng là thấy. */
+/** Chọn một trong vài mục bằng giọt kính. */
 @Composable
 fun <T> SegmentedPicker(
     options: List<Pair<T, String>>,
@@ -282,13 +258,13 @@ fun ChoiceChip(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
-    val ink = if (selected) SolunaColors.Ink else Color.White
+    val ink = if (selected) SolunaColors.Lunar else Color.White
     Row(
         modifier = modifier
             .heightIn(min = 40.dp)
             .then(
-                if (selected) Modifier.clip(PillShape).background(Color.White).liquidRim(PillShape)
-                else Modifier.liquidGlass(PillShape, depth = 0.24f)
+                if (selected) Modifier.liquidLens()
+                else Modifier.liquidGlass(PillShape, depth = 0.16f)
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 15.dp),
@@ -400,15 +376,91 @@ fun ActionRow(
 }
 
 @Composable
-fun RowIcon(icon: ImageVector, tint: Color = Color.White) {
+fun RowIcon(icon: ImageVector, tint: Color = SolunaColors.Lunar) {
     Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.11f)),
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.17f)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Vạch mảnh ngăn hai dòng trong cùng một tấm kính. */
+@Composable
+fun Hairline(modifier: Modifier = Modifier, start: Dp = 54.dp) {
+    Box(modifier.fillMaxWidth().padding(start = start).height(0.8.dp).background(Color.White.copy(alpha = 0.15f)))
+}
+
+/** Một dòng trong tấm kính: biểu tượng tròn, tiêu đề, chú thích, và phần ở cuối. Có [onClick] mà không có [trailing] thì hiện mũi tên. */
+@Composable
+fun GlassRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    tint: Color = SolunaColors.Lunar,
+    leading: (@Composable () -> Unit)? = null,
+    expanded: Boolean? = null,
+    onClickLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
+    val turn by animateFloatAsState(if (expanded == true) 90f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "chevron")
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick) else Modifier)
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
+        else if (icon != null) { RowIcon(icon, tint); Spacer(Modifier.width(14.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = SolunaType.Row, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, style = SolunaType.Note, color = SolunaColors.TextSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailing != null) { Spacer(Modifier.width(10.dp)); trailing() }
+        if (onClick != null && (trailing == null || expanded != null)) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                SolunaIcons.ChevronRight, contentDescription = null, tint = SolunaColors.TextSoft,
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = turn }
+            )
+        }
+    }
+}
+
+/** Tên một nhóm, đặt ngoài tấm kính. */
+@Composable
+fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = SolunaType.Label, color = SolunaColors.TextSoft, modifier = modifier.padding(start = 16.dp, top = 4.dp))
+}
+
+/** Thanh việc ở đáy bảng: nút đóng, việc phụ nếu có, và việc chính. */
+@Composable
+fun SheetActions(
+    label: String,
+    onClick: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    extra: (@Composable RowScope.() -> Unit)? = null
+) {
+    Row(
+        modifier.fillMaxWidth().height(64.dp).liquidGlass(PillShape, depth = 0.10f).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
+            Icon(SolunaIcons.Close, contentDescription = "Đóng", modifier = Modifier.size(24.dp))
+        }
+        extra?.invoke(this)
+        SolunaButton(
+            label, onClick, Modifier.weight(1f).height(52.dp), icon = icon, enabled = enabled,
+            tone = if (danger) ButtonTone.DANGER else ButtonTone.PRIMARY
+        )
     }
 }
 

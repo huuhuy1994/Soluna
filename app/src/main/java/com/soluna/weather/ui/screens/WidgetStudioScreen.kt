@@ -1,5 +1,7 @@
 package com.soluna.weather.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +72,7 @@ private const val TAB_CONTENT = 2
 @Composable
 fun WidgetStudioScreen(
     state: SolunaUiState,
+    pinRequest: Int,
     onUpdateStyle: ((WidgetStyleConfig) -> WidgetStyleConfig) -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -85,18 +88,19 @@ fun WidgetStudioScreen(
         if (!accepted) onNotify("Launcher này không cho ghim từ app. Giữ màn hình chính, chọn Widget rồi tìm Soluna.")
     }
 
+    // Giọt nắng cạnh dock: ghim widget đang xem ra màn hình chính
+    var handledPin by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(pinRequest) { if (pinRequest != handledPin) { handledPin = pinRequest; pin() } }
+
     // Bản xem trước đứng yên phía trên, chỉ phần tuỳ chỉnh cuộn, để kéo thanh nào cũng thấy ngay kết quả
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Widget", style = SolunaType.Screen)
-                    Text(kind.summary, style = SolunaType.Label, color = SolunaColors.TextSoft, maxLines = 2, modifier = Modifier.padding(end = 10.dp))
-                }
-                SolunaButton("Ghim ra Home", ::pin, icon = SolunaIcons.Pin)
+            Column(Modifier.padding(start = 4.dp, top = 6.dp)) {
+                Text("Widget", style = SolunaType.Screen)
+                Text(kind.summary, style = SolunaType.Note, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PreviewStage(kind, state)
         }

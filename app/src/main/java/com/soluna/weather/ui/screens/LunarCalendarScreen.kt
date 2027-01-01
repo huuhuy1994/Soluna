@@ -1,5 +1,12 @@
 package com.soluna.weather.ui.screens
 
+import com.soluna.weather.ui.components.GlassField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Column
+import com.soluna.weather.domain.LunarCalendarEngine
+import com.soluna.weather.ui.theme.SolunaColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +70,7 @@ private const val VIEW_EVENTS = 2
 fun LunarCalendarScreen(
     state: SolunaUiState,
     now: Instant,
+    addRequest: Int,
     actions: CalendarActions
 ) {
     val settings = state.settings
@@ -79,6 +87,17 @@ fun LunarCalendarScreen(
     var showConverter by rememberSaveable { mutableStateOf(false) }
     var showHolidays by rememberSaveable { mutableStateOf(false) }
     var confirmLabels by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var handledAdd by rememberSaveable { mutableIntStateOf(0) }
+
+    // Giọt nắng cạnh dock: thêm sự kiện vào ngày đang xem
+    LaunchedEffect(addRequest) {
+        if (addRequest != handledAdd) {
+            handledAdd = addRequest
+            draft = EventDraft.New(if (view == VIEW_EVENTS) today else selected)
+        }
+    }
 
     fun select(date: LocalDate) {
         val safe = date.coerceIn(FirstDay, LastDay)
@@ -100,13 +119,24 @@ fun LunarCalendarScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "title") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Lịch", style = SolunaType.Screen, modifier = Modifier.weight(1f))
-                GlassIconButton(SolunaIcons.Swap, "Đổi ngày Dương và Âm", onClick = { showConverter = true })
-                GlassIconButton(
-                    SolunaIcons.Add, "Thêm sự kiện",
-                    onClick = { draft = EventDraft.New(selected) }
-                )
+            Row(Modifier.heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(when (view) { VIEW_DAY -> "Lịch"; VIEW_MONTH -> "Tháng ${visibleMonth.monthValue}"; else -> "Sự kiện" }, style = SolunaType.Screen)
+                    if (view == VIEW_MONTH) Text(
+                        "Năm ${visibleMonth.year} · ${LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(visibleMonth.atDay(15)).year)}",
+                        style = SolunaType.Note, color = SolunaColors.TextSoft
+                    )
+                }
+                if (view == VIEW_EVENTS) {
+                    GlassIconButton(if (searching) SolunaIcons.Close else SolunaIcons.Search, if (searching) "Thôi tìm" else "Tìm sự kiện", onClick = { searching = !searching; query = "" })
+                } else {
+                    val step = { k: Int -> if (view == VIEW_DAY) select(selected.plusDays(k.toLong())) else monthIndex = (monthIndex + k).coerceIn(1900 * 12, 2100 * 12 + 11) }
+                    val unit = if (view == VIEW_DAY) "Ngày" else "Tháng"
+                    if (view == VIEW_MONTH && (YearMonth.from(today) != visibleMonth || selected != today)) GlassIconButton(SolunaIcons.Today, "Hôm nay", onClick = { select(today) })
+                    else GlassIconButton(SolunaIcons.Swap, "Đổi ngày Dương và Âm", onClick = { showConverter = true })
+                    GlassIconButton(SolunaIcons.ChevronLeft, "$unit trước", onClick = { step(-1) })
+                    GlassIconButton(SolunaIcons.ChevronRight, "$unit sau", onClick = { step(1) })
+                }
             }
         }
         item(key = "views") {
@@ -122,14 +152,9 @@ fun LunarCalendarScreen(
                 item(key = "sheet") {
                     BlocCalendarSheet(date = selected, today = today, settings = settings, onChange = ::select)
                 }
-                item(key = "dayEvents") {
-                    DayEventsCard(
-                        date = selected, state = state,
-                        onEdit = { draft = it },
-                        onAdd = { draft = EventDraft.New(selected) }
-                    )
+                item(key = "dayRows") {
+                    DayRows(selected, now, selected == today, state, onEdit = { draft = it }, onAdd = { draft = EventDraft.New(selected) })
                 }
-                item(key = "hours") { LuckyHoursCard(date = selected, now = now, isToday = selected == today) }
             }
 
             VIEW_MONTH -> {
@@ -137,27 +162,25 @@ fun LunarCalendarScreen(
                     MonthGridCard(
                         month = visibleMonth, selected = selected, today = today, state = state,
                         onSelect = ::select,
-                        onMonthChange = { delta -> monthIndex = (monthIndex + delta).coerceIn(1900 * 12, 2100 * 12 + 11) },
-                        onToday = { select(today) }
+                        onMonthChange = { delta -> monthIndex = (monthIndex + delta).coerceIn(1900 * 12, 2100 * 12 + 11) }
                     )
                 }
-                item(key = "summary") { DaySummaryCard(selected, settings) { view = VIEW_DAY } }
-                item(key = "monthDayEvents") {
-                    DayEventsCard(
-                        date = selected, state = state,
-                        onEdit = { draft = it },
-                        onAdd = { draft = EventDraft.New(selected) }
-                    )
+                item(key = "headline") { DayHeadline(selected, settings) { view = VIEW_DAY } }
+                item(key = "monthRows") {
+                    DayRows(selected, now, selected == today, state, onEdit = { draft = it }, onAdd = { draft = EventDraft.New(selected) })
                 }
             }
 
             else -> {
-                item(key = "tet") { TetCountdownCard(today) }
+                if (searching) item(key = "find") {
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                    GlassField(query, { query = it }, "Tên sự kiện", Modifier.focusRequester(focus), icon = SolunaIcons.Search)
+                }
                 item(key = "upcoming") {
-                    UpcomingEventsCard(
-                        settings = settings, today = today,
+                    UpcomingEvents(
+                        settings = settings, today = today, query = query,
                         onEdit = { draft = it },
-                        onDelete = { deleting = it },
                         onAdd = { draft = EventDraft.New(today) },
                         onRemoveLabels = { confirmLabels = true }
                     )
@@ -174,7 +197,7 @@ fun LunarCalendarScreen(
                 }
                 item(key = "holidays") {
                     HolidaysCard(
-                        shown = settings.isSolarHolidaysShown(), today = today,
+                        shown = settings.isSolarHolidaysShown(),
                         onToggle = actions.onToggleHolidays,
                         onOpenAll = { showHolidays = true }
                     )

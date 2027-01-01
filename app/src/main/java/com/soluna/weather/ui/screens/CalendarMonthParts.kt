@@ -1,5 +1,9 @@
 package com.soluna.weather.ui.screens
 
+import com.soluna.weather.ui.components.Hairline
+import com.soluna.weather.ui.components.liquidLens
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -47,6 +51,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
 
+private val CellHeight = 56.dp
+
 private class DayCell(
     val date: LocalDate,
     val lunarText: String,
@@ -63,8 +69,7 @@ internal fun MonthGridCard(
     today: LocalDate,
     state: SolunaUiState,
     onSelect: (LocalDate) -> Unit,
-    onMonthChange: (Int) -> Unit,
-    onToday: () -> Unit
+    onMonthChange: (Int) -> Unit
 ) {
     val settings = state.settings
     val change by rememberUpdatedState(onMonthChange)
@@ -91,37 +96,9 @@ internal fun MonthGridCard(
             )
         }
     }
-    val lunarSpan = remember(month) {
-        val a = LunarCalendarEngine.convertSolarToLunar(month.atDay(1))
-        val b = LunarCalendarEngine.convertSolarToLunar(month.atEndOfMonth())
-        val names = if (a.month == b.month) "Tháng ${a.monthName()}" else "Tháng ${a.monthName()} và ${b.monthName()}"
-        "$names, năm ${b.canChiYear}"
-    }
 
-    GlassCard(
-        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
-            var total = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { total = 0f },
-                onDragEnd = { if (abs(total) > 56.dp.toPx()) change(if (total < 0) 1 else -1) }
-            ) { pointer, amount ->
-                pointer.consume()
-                total += amount
-            }
-        },
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onMonthChange(-1) }) { Icon(SolunaIcons.ChevronLeft, contentDescription = "Tháng trước") }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Tháng ${month.monthValue}, ${month.year}", style = SolunaType.Headline)
-                Text(lunarSpan, style = SolunaType.Label, color = SolunaColors.Lunar, textAlign = TextAlign.Center)
-            }
-            IconButton(onClick = { onMonthChange(1) }) { Icon(SolunaIcons.ChevronRight, contentDescription = "Tháng sau") }
-        }
-
-        Row {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 10.dp)) {
             val names = listOf("T2", "T3", "T4", "T5", "T6", "T7")
             (if (sundayFirst) listOf("CN") + names else names + "CN").forEach { name ->
                 Text(
@@ -130,55 +107,67 @@ internal fun MonthGridCard(
                 )
             }
         }
-
         val rows = (offset + cells.size + 6) / 7
-        for (r in 0 until rows) {
-            Row {
-                for (c in 0 until 7) {
-                    val cell = cells.getOrNull(r * 7 + c - offset)
-                    if (cell == null) Spacer(Modifier.weight(1f))
-                    else DayCellView(cell, cell.date == selected, cell.date == today, Modifier.weight(1f)) { onSelect(cell.date) }
+        GlassCard(
+            modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (abs(total) > 56.dp.toPx()) change(if (total < 0) 1 else -1) }
+                ) { pointer, amount ->
+                    pointer.consume()
+                    total += amount
                 }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            LegendDot(SolunaColors.Lunar, "Âm lịch")
-            Spacer(Modifier.width(14.dp))
-            LegendDot(SolunaColors.Solar, "Dương lịch")
-            Spacer(Modifier.weight(1f))
-            if (YearMonth.from(today) != month || selected != today) {
-                ChoiceChip("Hôm nay", selected = false, onClick = onToday, icon = SolunaIcons.Today)
+            for (r in 0 until rows) {
+                if (r > 0) Hairline(start = 0.dp)
+                Row {
+                    for (c in 0 until 7) {
+                        val k = r * 7 + c - offset
+                        val cell = cells.getOrNull(k)
+                        if (cell == null) {
+                            // Ngày của tháng trước và tháng sau, mờ để lưới không trống
+                            val date = month.atDay(1).plusDays(k.toLong())
+                            OtherDay(date, Modifier.weight(1f)) { onSelect(date) }
+                        } else DayCellView(cell, cell.date == selected, cell.date == today, Modifier.weight(1f)) { onSelect(cell.date) }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
+private fun OtherDay(date: LocalDate, modifier: Modifier, onClick: () -> Unit) {
+    val lunar = remember(date) { LunarCalendarEngine.convertSolarToLunar(date) }
+    Column(
+        modifier.height(CellHeight).graphicsLayer { alpha = 0.38f }.clickable(onClick = onClick).padding(top = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("${date.dayOfMonth}", style = SolunaType.Section.copy(fontWeight = FontWeight.Medium))
+        Text("${lunar.day}", style = SolunaType.Caption)
+    }
+}
+
+@Composable
 private fun DayCellView(cell: DayCell, isSelected: Boolean, isToday: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
     val isSunday = cell.date.dayOfWeek.value == 7
     val solarInk = when {
-        isSelected -> SolunaColors.Ink
+        isToday && !isSelected -> SolunaColors.Sol
         cell.isHoliday || isSunday -> SolunaColors.Danger
         else -> Color.White
     }
-    val lunarInk = when {
-        isSelected -> if (cell.isSpecialLunar) SolunaColors.PaperGold else SolunaColors.Ink.copy(alpha = 0.7f)
-        cell.isSpecialLunar -> SolunaColors.Lunar
-        else -> SolunaColors.TextFaint
-    }
+    val lunarInk = if (cell.isSpecialLunar) SolunaColors.Lunar else SolunaColors.TextFaint
     Column(
         modifier = modifier
-            .padding(1.5.dp)
-            .clip(shape)
-            .background(if (isSelected) Color.White else Color.Transparent)
-            .then(if (isToday && !isSelected) Modifier.border(1.5.dp, Color.White, shape) else Modifier)
+            .height(CellHeight)
+            .padding(horizontal = 1.dp, vertical = 2.dp)
+            .then(if (isSelected) Modifier.liquidLens(RoundedCornerShape(22.dp)) else Modifier)
             .selectable(selected = isSelected, onClick = onClick)
-            .padding(vertical = 5.dp)
+            .padding(top = 5.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Ngày ${cell.date.dayOfMonth} tháng ${cell.date.monthValue}, Âm lịch ${cell.lunarText}" +
                     (if (cell.hasLunarEvent || cell.hasSolarEvent) ", có sự kiện" else "") + if (isToday) ", hôm nay" else ""
@@ -192,17 +181,8 @@ private fun DayCellView(cell: DayCell, isSelected: Boolean, isToday: Boolean, mo
         )
         Text(cell.lunarText, style = SolunaType.Caption, color = lunarInk, maxLines = 1)
         Row(Modifier.height(8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (cell.hasLunarEvent) Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSelected) SolunaColors.PaperGold else SolunaColors.Lunar))
-            if (cell.hasSolarEvent) Box(Modifier.size(5.dp).clip(CircleShape).background(if (isSelected) Color(0xFF2E6FC4) else SolunaColors.Solar))
+            if (cell.hasLunarEvent) Box(Modifier.size(5.dp).clip(CircleShape).background(SolunaColors.Lunar))
+            if (cell.hasSolarEvent) Box(Modifier.size(5.dp).clip(CircleShape).background(SolunaColors.Solar))
         }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = SolunaType.Label, color = SolunaColors.TextSoft)
     }
 }

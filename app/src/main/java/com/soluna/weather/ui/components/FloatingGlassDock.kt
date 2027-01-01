@@ -4,7 +4,20 @@ import android.graphics.RenderNode
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.view.View
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -96,13 +109,16 @@ private fun vectorDrawable(icon: ImageVector): BitmapDrawable {
     }
 }
 
-/** Thanh điều hướng kính lỏng: chạm để chọn, hoặc giữ giọt kính rồi kéo sang mục khác. */
+/** Thanh điều hướng kính lỏng: chạm để chọn, hoặc giữ giọt kính rồi kéo sang mục khác. Giọt nắng bên cạnh là việc chính của trang đang mở. */
 @Composable
 fun FloatingGlassDock(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     sky: SkyState,
     backdrop: ComposeBackdrop,
+    actionIcon: ImageVector,
+    actionLabel: String,
+    onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val icons = listOf(
@@ -117,15 +133,16 @@ fun FloatingGlassDock(
         LiquidStyle.of(dark = true, accent = SolunaColors.Sol.toArgb(), content = Color.White.toArgb(), hue = hue)
     }
 
-    Box(
+    Row(
         modifier = modifier
-            .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 22.dp, end = 22.dp, bottom = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            .widthIn(max = 500.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         AndroidView(
-            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(62.dp),
+            modifier = Modifier.weight(1f).height(66.dp),
             factory = { context ->
                 LiquidDockView(context).apply {
                     source = backdrop
@@ -141,5 +158,13 @@ fun FloatingGlassDock(
                 dock.select(selectedIndex)
             }
         )
+        val touch = remember { MutableInteractionSource() }
+        val pressed by touch.collectIsPressedAsState()
+        val scale by animateFloatAsState(if (pressed) 0.90f else 1f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "orb")
+        Box(
+            Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(66.dp).solGlass(CircleShape)
+                .clickable(touch, indication = null, role = Role.Button, onClick = onAction),
+            contentAlignment = Alignment.Center
+        ) { Icon(actionIcon, contentDescription = actionLabel, tint = SolunaColors.Ink, modifier = Modifier.size(28.dp)) }
     }
 }
