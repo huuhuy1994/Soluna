@@ -24,6 +24,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
+import com.soluna.weather.core.update.AutoUpdate
+import com.soluna.weather.ui.components.ConfirmDialog
+import com.soluna.weather.ui.components.liquidBackdrop
+import com.soluna.weather.ui.components.rememberLiquidBackdrop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -137,6 +144,18 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
     }
     LaunchedEffect(now) { viewModel.onMinuteTick() }
 
+    // Hỏi đúng một lần; lần sau bật trong Cài đặt, ô Tự cập nhật
+    var askUpdate by rememberSaveable { mutableStateOf(AutoUpdate.shouldAsk(context)) }
+    if (askUpdate) ConfirmDialog(
+        title = "Để Soluna tự lên bản mới",
+        message = "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó Soluna tự tải và tự cài khi bạn không dùng; sự kiện, widget và cài đặt giữ nguyên.",
+        confirmLabel = "Mở cài đặt",
+        onConfirm = { askUpdate = false; AutoUpdate.markAsked(context); AutoUpdate.openPermission(context) },
+        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) },
+        dismissLabel = "Để sau",
+        confirmColor = com.soluna.weather.ui.theme.SolunaColors.Good
+    )
+
     var showRadar by rememberSaveable { mutableStateOf(false) }
 
     // Nút Quay lại đưa về trang Thời tiết trước, rồi mới thoát
@@ -222,7 +241,9 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
     val skyBottom by animateColorAsState(target.bottom, tween(900), label = "skyBottom")
     val sky = target.copy(top = skyTop, middle = skyMiddle, bottom = skyBottom)
 
-    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(sky.colors))) {
+    val backdrop = rememberLiquidBackdrop()
+    Box(modifier = Modifier.fillMaxSize()) {
+      Box(modifier = Modifier.fillMaxSize().liquidBackdrop(backdrop).background(Brush.verticalGradient(sky.colors))) {
         SkyCanvas(
             sky = target,
             windSpeedKmh = weather?.windSpeedKmh ?: 8.0,
@@ -307,10 +328,21 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
             }
         }
 
+        // Dải mờ dưới cùng nằm trong phần nền để dock nhìn xuyên qua được
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(150.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, sky.bottom.copy(alpha = 0.72f))))
+        )
+      }
+
         FloatingGlassDock(
             selectedIndex = activeTab,
             onSelect = { activeTab = it },
             sky = sky,
+            backdrop = backdrop,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
         // Vẽ thẳng trong màn hình chính thay vì mở cửa sổ riêng: trên ColorOS cửa sổ riêng bị đẩy xuống và mất phần đáy

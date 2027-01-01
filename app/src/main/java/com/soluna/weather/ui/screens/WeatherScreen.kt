@@ -69,6 +69,7 @@ import com.soluna.weather.ui.components.HourlyForecastCard
 import com.soluna.weather.ui.components.MetricGrid
 import com.soluna.weather.ui.components.MoonDisc
 import com.soluna.weather.ui.components.PillShape
+import com.soluna.weather.ui.components.QuickOrbs
 import com.soluna.weather.ui.components.RainRadarCard
 import com.soluna.weather.ui.components.RowIcon
 import com.soluna.weather.ui.components.SolunaButton
@@ -151,6 +152,21 @@ fun WeatherScreen(
                 if (weather == null) {
                     item(key = "empty") { EmptyWeather(state.isLoading, actions.onRefresh) }
                 } else {
+                    item(key = "orbs") {
+                        val rain = WeatherAnalyzer.nextHourlyItems(weather, 12, now).maxOfOrNull { it.rainProbability } ?: 0
+                        QuickOrbs(
+                            listOf(
+                                Triple("Mưa", "$rain%", SolunaColors.Rain),
+                                Triple("Không khí", if (weather.airQuality.isAvailable()) weather.airQuality.aqiText() else "--", Color(WeatherAnalyzer.aqiLabelAndColor(weather.airQuality.usAqi).second)),
+                                Triple("UV", "${weather.uvIndex.roundToInt()}", SolunaColors.Sol),
+                                Triple("Ẩm", "${weather.humidity}%", SolunaColors.Solar)
+                            ), Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    val hours = WeatherAnalyzer.nextHourlyItems(weather, 24, now)
+                    if (hours.size >= 2) {
+                        item(key = "hourly") { HourlyForecastCard(hours, settings.windUnitMs) }
+                    }
                     item(key = "brief") { BriefCard(weather, lunar) }
                 }
 
@@ -163,13 +179,7 @@ fun WeatherScreen(
                     }
                 }
 
-                item(key = "event") { NearestEventRow(settings, today, actions.onOpenLunarTab) }
-
                 if (weather != null) {
-                    val hours = WeatherAnalyzer.nextHourlyItems(weather, 24, now)
-                    if (hours.size >= 2) {
-                        item(key = "hourly") { HourlyForecastCard(hours, settings.windUnitMs) }
-                    }
                     if (settings.isCommuteEnabled()) {
                         item(key = "commute") {
                             CommuteCard(WeatherAnalyzer.buildCommuteAdvices(weather, settings, now)) { morning ->
@@ -190,6 +200,7 @@ fun WeatherScreen(
                         LifestyleCard(WeatherAnalyzer.buildLifestyleIndices(weather, settings.windUnitMs))
                     }
                 }
+                item(key = "event") { NearestEventRow(settings, today, actions.onOpenLunarTab) }
                 item(key = "moon") { MoonCard(lunar, today, actions.onOpenLunarTab) }
                 item(key = "credits") {
                     Text(

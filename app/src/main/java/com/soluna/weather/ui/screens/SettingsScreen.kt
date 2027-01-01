@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +46,10 @@ import com.soluna.weather.data.model.SolunaSettings
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ActionRow
 import com.soluna.weather.ui.components.ButtonTone
+import com.soluna.weather.core.update.AutoUpdate
+import com.soluna.weather.ui.components.BentoTiles
 import com.soluna.weather.ui.components.CardHeader
+import com.soluna.weather.ui.components.TileSpec
 import com.soluna.weather.ui.components.ConfirmDialog
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.InnerShape
@@ -57,7 +59,7 @@ import com.soluna.weather.ui.components.SolunaSheet
 import com.soluna.weather.ui.components.SolunaTimePicker
 import com.soluna.weather.ui.components.ToggleRow
 import com.soluna.weather.ui.components.insetGlass
-import com.soluna.weather.ui.components.solunaSliderColors
+import com.soluna.weather.ui.components.LiquidSlider
 import com.soluna.weather.ui.components.solunaTextFieldColors
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SolunaColors
@@ -105,93 +107,111 @@ fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsAction
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Text("Cài đặt", style = SolunaType.Screen, modifier = Modifier.padding(vertical = 8.dp)) }
-        item { PermissionsCard(resumeKey, actions) }
-
+        item { Text("Cài đặt", style = SolunaType.Screen, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)) }
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                CardHeader("Nhắc nhở", icon = SolunaIcons.Bell)
-                ToggleRow(
-                    "Nhắc sự kiện", settings.isEventReminderEnabled(),
-                    { on -> enableNotice(on) { it.copy(eventReminderEnabled = on) } },
-                    subtitle = "Ngày giỗ, sinh nhật, lịch hẹn trong Soluna"
-                )
-                ToggleRow(
-                    "Nhắc Rằm và mùng 1", settings.isFullMoonReminderEnabled(),
-                    { on -> enableNotice(on) { it.copy(fullMoonReminderEnabled = on) } },
-                    subtitle = "Báo trước một ngày để kịp chuẩn bị"
-                )
-                if (settings.isEventReminderEnabled() || settings.isFullMoonReminderEnabled()) {
-                    ActionRow("Giờ nhắc", {
-                        timeRequest = TimeRequest("Giờ nhắc sự kiện", settings.safeReminderHour(), settings.safeReminderMinute()) { h, m ->
-                            copy(eventReminderHour = h, eventReminderMinute = m)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val granted = remember(resumeKey) { ColorOsPermissionHelper.getChecklist(context).let { list -> list.count { it.isGranted == true } to list.size } }
+            var updateText by remember { mutableStateOf<String?>(null) }
+            val updateStatus = remember(resumeKey, updateText) { AutoUpdate.status(context) }
+            val noticesOn = listOf(settings.isEventReminderEnabled(), settings.isFullMoonReminderEnabled(), settings.morningBriefEnabled).count { it }
+            val tiles = listOf(
+                TileSpec("update", "Tự cập nhật", SolunaIcons.Refresh, if (AutoUpdate.canInstall(context)) SolunaColors.Good else SolunaColors.Warn, updateText ?: updateStatus) {
+                    var on by remember { mutableStateOf(AutoUpdate.enabled(context)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ToggleRow("Tự cập nhật trong nền", on, { on = it; AutoUpdate.setEnabled(context, it) }, subtitle = "Tự tải và tự cài khi bạn không mở Soluna. Sự kiện, widget và cài đặt giữ nguyên.")
+                        if (AutoUpdate.canInstall(context)) SolunaButton("Cập nhật ngay", {
+                            AutoUpdate.checkNow(context) { state, _, text -> updateText = if (state == AutoUpdate.LATEST) null else text }
+                        }, modifier = Modifier.fillMaxWidth())
+                        else SolunaButton("Cho phép cài bản mới", { AutoUpdate.openPermission(context) }, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                TileSpec("perm", "Để widget luôn chạy", SolunaIcons.Battery, if (granted.first == granted.second) SolunaColors.Good else SolunaColors.Warn, "${granted.first}/${granted.second} quyền đã cấp") { PermissionsCard(resumeKey, actions) },
+                TileSpec("remind", "Nhắc nhở", SolunaIcons.Bell, SolunaColors.Sol, "Đang bật $noticesOn/3") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        CardHeader("Nhắc nhở", icon = SolunaIcons.Bell)
+                        ToggleRow(
+                            "Nhắc sự kiện", settings.isEventReminderEnabled(),
+                            { on -> enableNotice(on) { it.copy(eventReminderEnabled = on) } },
+                            subtitle = "Ngày giỗ, sinh nhật, lịch hẹn trong Soluna"
+                        )
+                        ToggleRow(
+                            "Nhắc Rằm và mùng 1", settings.isFullMoonReminderEnabled(),
+                            { on -> enableNotice(on) { it.copy(fullMoonReminderEnabled = on) } },
+                            subtitle = "Báo trước một ngày để kịp chuẩn bị"
+                        )
+                        if (settings.isEventReminderEnabled() || settings.isFullMoonReminderEnabled()) {
+                            ActionRow("Giờ nhắc", {
+                                timeRequest = TimeRequest("Giờ nhắc sự kiện", settings.safeReminderHour(), settings.safeReminderMinute()) { h, m ->
+                                    copy(eventReminderHour = h, eventReminderMinute = m)
+                                }
+                            }, value = clock(settings.safeReminderHour(), settings.safeReminderMinute()))
                         }
-                    }, value = clock(settings.safeReminderHour(), settings.safeReminderMinute()))
-                }
-                ToggleRow(
-                    "Bản tin buổi sáng", settings.morningBriefEnabled,
-                    { on -> enableNotice(on) { it.copy(morningBriefEnabled = on) } },
-                    subtitle = "Thời tiết và lịch trong ngày, mỗi sáng một lần"
-                )
-                if (settings.morningBriefEnabled) {
-                    ActionRow("Giờ gửi bản tin", {
-                        timeRequest = TimeRequest("Giờ gửi bản tin", settings.safeBriefHour(), settings.safeBriefMinute()) { h, m ->
-                            copy(morningBriefHour = h, morningBriefMinute = m)
+                        ToggleRow(
+                            "Bản tin buổi sáng", settings.morningBriefEnabled,
+                            { on -> enableNotice(on) { it.copy(morningBriefEnabled = on) } },
+                            subtitle = "Thời tiết và lịch trong ngày, mỗi sáng một lần"
+                        )
+                        if (settings.morningBriefEnabled) {
+                            ActionRow("Giờ gửi bản tin", {
+                                timeRequest = TimeRequest("Giờ gửi bản tin", settings.safeBriefHour(), settings.safeBriefMinute()) { h, m ->
+                                    copy(morningBriefHour = h, morningBriefMinute = m)
+                                }
+                            }, value = clock(settings.safeBriefHour(), settings.safeBriefMinute()))
                         }
-                    }, value = clock(settings.safeBriefHour(), settings.safeBriefMinute()))
-                }
-            }
+                    }
+                },
+                TileSpec("alert", "Cảnh báo thời tiết", SolunaIcons.Umbrella, SolunaColors.Rain, if (settings.earlyRainAqiAlerts) "Đang bật" else "Đang tắt") { AlertsCard(settings, update, ::enableNotice) },
+                TileSpec("day", "Lịch trình trong ngày", SolunaIcons.Schedule, SolunaColors.Solar, "Tải số liệu mỗi ${if (settings.refreshIntervalMinutes >= 60) "${settings.refreshIntervalMinutes / 60} giờ" else "${settings.refreshIntervalMinutes} phút"}") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        CardHeader("Lịch trình trong ngày", icon = SolunaIcons.Schedule)
+                        ToggleRow(
+                            "Giờ ra đường", settings.isCommuteEnabled(), { on -> update { it.copy(commuteEnabled = on) } },
+                            subtitle = "Dự báo riêng cho lúc đi làm và lúc về"
+                        )
+                        if (settings.isCommuteEnabled()) {
+                            ActionRow("Buổi sáng", {
+                                timeRequest = TimeRequest("Giờ ra đường buổi sáng", settings.morningCommuteHour, settings.morningCommuteMinute) { h, m ->
+                                    copy(morningCommuteHour = h, morningCommuteMinute = m)
+                                }
+                            }, value = clock(settings.morningCommuteHour, settings.morningCommuteMinute))
+                            ActionRow("Buổi chiều", {
+                                timeRequest = TimeRequest("Giờ ra đường buổi chiều", settings.eveningCommuteHour, settings.eveningCommuteMinute) { h, m ->
+                                    copy(eveningCommuteHour = h, eveningCommuteMinute = m)
+                                }
+                            }, value = clock(settings.eveningCommuteHour, settings.eveningCommuteMinute))
+                        }
+                        ToggleRow(
+                            "Giờ yên lặng", settings.quietHoursEnabled, { on -> update { it.copy(quietHoursEnabled = on) } },
+                            subtitle = "Không cảnh báo, không tải số liệu ngầm"
+                        )
+                        if (settings.quietHoursEnabled) {
+                            ActionRow("Bắt đầu", {
+                                timeRequest = TimeRequest("Giờ yên lặng bắt đầu", settings.quietStartHour, settings.quietStartMinute) { h, m ->
+                                    copy(quietStartHour = h, quietStartMinute = m)
+                                }
+                            }, value = clock(settings.quietStartHour, settings.quietStartMinute))
+                            ActionRow("Kết thúc", {
+                                timeRequest = TimeRequest("Giờ yên lặng kết thúc", settings.quietEndHour, settings.quietEndMinute) { h, m ->
+                                    copy(quietEndHour = h, quietEndMinute = m)
+                                }
+                            }, value = clock(settings.quietEndHour, settings.quietEndMinute))
+                        }
+                        Text("Tự cập nhật ngầm mỗi", style = SolunaType.Label, color = SolunaColors.TextSoft)
+                        SegmentedPicker(
+                            listOf(15 to "15 phút", 30 to "30 phút", 60 to "1 giờ", 120 to "2 giờ", 180 to "3 giờ"),
+                            settings.refreshIntervalMinutes, { mins -> update { it.copy(refreshIntervalMinutes = mins) } }
+                        )
+                    }
+                },
+                TileSpec("google", "Lịch Google", SolunaIcons.Sync, SolunaColors.Solar, "Đồng bộ sự kiện và ngày Âm") { GoogleCalendarCard(state, resumeKey, actions, onCleanup = { showCleanup = true }) },
+                TileSpec("look", "Hiển thị", SolunaIcons.Palette, SolunaColors.Lunar, "Đơn vị gió, đồng hồ") { AppearanceCard(settings, actions, onPickClock = { showClockPicker = true }) },
+                TileSpec("data", "Dữ liệu", SolunaIcons.Download, SolunaColors.Good, "Sao lưu và khôi phục") { DataCard(settings, actions) },
+                TileSpec("about", "Giới thiệu", SolunaIcons.Info, SolunaColors.TextSoft, "Phiên bản ${AutoUpdate.version(context)}") { AboutCard() }
+            )
+            var opened by rememberSaveable { mutableStateOf("") }
+            val set = opened.split(",").filter { it.isNotEmpty() }.toSet()
+            BentoTiles(tiles, set, { id -> opened = (if (id in set) set - id else set + id).joinToString(",") })
         }
-
-        item { AlertsCard(settings, update, ::enableNotice) }
-
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                CardHeader("Lịch trình trong ngày", icon = SolunaIcons.Schedule)
-                ToggleRow(
-                    "Giờ ra đường", settings.isCommuteEnabled(), { on -> update { it.copy(commuteEnabled = on) } },
-                    subtitle = "Dự báo riêng cho lúc đi làm và lúc về"
-                )
-                if (settings.isCommuteEnabled()) {
-                    ActionRow("Buổi sáng", {
-                        timeRequest = TimeRequest("Giờ ra đường buổi sáng", settings.morningCommuteHour, settings.morningCommuteMinute) { h, m ->
-                            copy(morningCommuteHour = h, morningCommuteMinute = m)
-                        }
-                    }, value = clock(settings.morningCommuteHour, settings.morningCommuteMinute))
-                    ActionRow("Buổi chiều", {
-                        timeRequest = TimeRequest("Giờ ra đường buổi chiều", settings.eveningCommuteHour, settings.eveningCommuteMinute) { h, m ->
-                            copy(eveningCommuteHour = h, eveningCommuteMinute = m)
-                        }
-                    }, value = clock(settings.eveningCommuteHour, settings.eveningCommuteMinute))
-                }
-                ToggleRow(
-                    "Giờ yên lặng", settings.quietHoursEnabled, { on -> update { it.copy(quietHoursEnabled = on) } },
-                    subtitle = "Không cảnh báo, không tải số liệu ngầm"
-                )
-                if (settings.quietHoursEnabled) {
-                    ActionRow("Bắt đầu", {
-                        timeRequest = TimeRequest("Giờ yên lặng bắt đầu", settings.quietStartHour, settings.quietStartMinute) { h, m ->
-                            copy(quietStartHour = h, quietStartMinute = m)
-                        }
-                    }, value = clock(settings.quietStartHour, settings.quietStartMinute))
-                    ActionRow("Kết thúc", {
-                        timeRequest = TimeRequest("Giờ yên lặng kết thúc", settings.quietEndHour, settings.quietEndMinute) { h, m ->
-                            copy(quietEndHour = h, quietEndMinute = m)
-                        }
-                    }, value = clock(settings.quietEndHour, settings.quietEndMinute))
-                }
-                Text("Tự cập nhật ngầm mỗi", style = SolunaType.Label, color = SolunaColors.TextSoft)
-                SegmentedPicker(
-                    listOf(15 to "15 phút", 30 to "30 phút", 60 to "1 giờ", 120 to "2 giờ", 180 to "3 giờ"),
-                    settings.refreshIntervalMinutes, { mins -> update { it.copy(refreshIntervalMinutes = mins) } }
-                )
-            }
-        }
-
-        item { GoogleCalendarCard(state, resumeKey, actions, onCleanup = { showCleanup = true }) }
-        item { AppearanceCard(settings, actions, onPickClock = { showClockPicker = true }) }
-        item { DataCard(settings, actions) }
-        item { AboutCard() }
     }
 
     timeRequest?.let { request ->
@@ -297,14 +317,13 @@ private fun ThresholdSlider(
             Text(label, style = SolunaType.Body, modifier = Modifier.weight(1f))
             Text("$value$unit", style = SolunaType.BodyStrong)
         }
-        Slider(
+        LiquidSlider(
             value = value.toFloat().coerceIn(range),
             onValueChange = { raw ->
                 val snapped = (raw / step).roundToInt() * step
                 if (snapped != value) onChange(snapped)
             },
-            valueRange = range,
-            colors = solunaSliderColors()
+            valueRange = range
         )
     }
 }

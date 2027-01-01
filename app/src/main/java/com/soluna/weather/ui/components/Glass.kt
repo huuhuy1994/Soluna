@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -40,12 +40,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -61,34 +69,38 @@ val InnerShape = RoundedCornerShape(18.dp)
 val PillShape = RoundedCornerShape(percent = 50)
 
 /**
- * Mặt kính lỏng: lớp nền tối giữ độ tương phản cho chữ trắng, một vệt sáng xiên từ góc trên trái
- * và viền khúc xạ sáng ở hai góc đối nhau.
+ * Mặt kính lỏng, cùng quy tắc ánh sáng với dock: lớp nền tối giữ độ tương phản cho chữ trắng, viền sáng ở góc
+ * trên trái và dưới phải, tối ở hai góc còn lại, kèm quầng mỏng chạy sát mép trong.
  */
-fun Modifier.liquidGlass(shape: Shape, depth: Float = 0.38f): Modifier = this
+fun Modifier.liquidGlass(shape: Shape, depth: Float = 0.34f): Modifier = this
     .clip(shape)
     .drawWithCache {
-        val sheen = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.17f),
-            0.38f to Color.White.copy(alpha = 0.05f),
-            1f to Color.White.copy(alpha = 0.02f),
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val reach = minOf(size.width, size.height * 2.4f)
+        val rim = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.50f),
+            0.42f to Color.White.copy(alpha = 0.09f),
+            0.70f to Color.White.copy(alpha = 0.07f),
+            1f to Color.White.copy(alpha = 0.30f),
             start = Offset.Zero,
-            end = Offset(size.width * 0.75f, size.height)
+            end = Offset(reach, size.height),
+            tileMode = TileMode.Mirror
         )
+        val body = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.055f))
+        )
+        val line = 0.85.dp.toPx()
         onDrawBehind {
             drawRect(Color(0xFF081126).copy(alpha = depth))
-            drawRect(sheen)
+            drawRect(body)
+            // Nét vẽ nằm giữa đường biên nên phần ngoài bị cắt, chỉ còn nửa trong
+            for (i in 1..3) drawOutline(outline, Color.White.copy(alpha = 0.022f), style = Stroke(line * 3.6f * i))
+            drawOutline(outline, rim, style = Stroke(line * 2))
         }
     }
-    .border(
-        width = 0.8.dp,
-        brush = Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.42f),
-            0.35f to Color.White.copy(alpha = 0.10f),
-            0.70f to Color.White.copy(alpha = 0.06f),
-            1f to Color.White.copy(alpha = 0.24f)
-        ),
-        shape = shape
-    )
+
+/** Đúng khi thẻ nằm trong một ô lưới đã mở: ô lo phần kính và tiêu đề, thẻ chỉ còn nội dung. */
+val LocalInsideTile = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
 fun GlassCard(
@@ -99,6 +111,10 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (LocalInsideTile.current) {
+        Column(modifier = modifier, verticalArrangement = verticalArrangement, content = content)
+        return
+    }
     val base = modifier.liquidGlass(shape)
     Column(
         modifier = (if (onClick != null) base.clickable(onClick = onClick) else base).padding(contentPadding),
@@ -115,6 +131,7 @@ fun CardHeader(
     icon: ImageVector? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
+    if (LocalInsideTile.current) return
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -197,8 +214,10 @@ fun SolunaButton(
         modifier = modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .heightIn(min = 48.dp)
-            .clip(PillShape)
-            .background(container)
+            .then(
+                if (tone == ButtonTone.GLASS) Modifier.liquidGlass(PillShape, depth = 0.10f)
+                else Modifier.clip(PillShape).background(container).liquidRim(PillShape)
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -220,40 +239,39 @@ fun <T> SegmentedPicker(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(PillShape)
-            .background(Color(0x33081126))
-            .border(0.8.dp, Color.White.copy(alpha = 0.10f), PillShape)
-            .padding(4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            val fill by animateColorAsState(if (active) Color.White else Color.Transparent, label = "segment")
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(PillShape)
-                    .background(fill)
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(value) })
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    style = SolunaType.Label,
-                    color = if (active) SolunaColors.Ink else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+    val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val latest = androidx.compose.runtime.rememberUpdatedState(options to onSelect)
+    val labels = options.map { it.second }
+    // Cùng giọt kính với dock: chạm để chọn, hoặc giữ rồi kéo
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier.fillMaxWidth().height(48.dp),
+        factory = { context ->
+            LiquidDockView(context).apply {
+                compact = true
+                iconSizePx = 0f
+                labelSizePx = 13.5f * resources.displayMetrics.scaledDensity.coerceAtMost(resources.displayMetrics.density * 1.2f)
+                androidx.core.content.res.ResourcesCompat.getFont(context, com.soluna.weather.R.font.be_vietnam_pro_medium)?.let { labelTypeface = it }
+                setStyle(LiquidStyle.of(dark = true, accent = SolunaColors.Sol.toArgb(), content = Color.White.toArgb()).inline())
+                tag = labels
+                setTabs(labels.map { LiquidDockView.Tab(it, null) }, index)
+                this.onSelect = { k -> latest.value.first.getOrNull(k)?.let { latest.value.second(it.first) } }
             }
+        },
+        update = { bar ->
+            if (bar.tag != labels) { bar.tag = labels; bar.setTabs(labels.map { LiquidDockView.Tab(it, null) }, index) }
+            bar.select(index)
         }
-    }
+    )
 }
+
+/** Viền bắt sáng chéo cho nút đặc màu. */
+fun Modifier.liquidRim(shape: Shape): Modifier = border(
+    width = 0.85.dp,
+    brush = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.85f), 0.45f to Color.White.copy(alpha = 0.12f), 1f to Color.White.copy(alpha = 0.50f)
+    ),
+    shape = shape
+)
 
 /** Viên chọn đứng riêng, dùng trong hàng cuộn ngang. */
 @Composable
@@ -268,9 +286,10 @@ fun ChoiceChip(
     Row(
         modifier = modifier
             .heightIn(min = 40.dp)
-            .clip(PillShape)
-            .background(if (selected) Color.White else Color(0x40081126))
-            .border(0.8.dp, Color.White.copy(alpha = if (selected) 0f else 0.14f), PillShape)
+            .then(
+                if (selected) Modifier.clip(PillShape).background(Color.White).liquidRim(PillShape)
+                else Modifier.liquidGlass(PillShape, depth = 0.24f)
+            )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -310,18 +329,34 @@ fun ToggleRow(
             if (subtitle != null) Text(subtitle, style = SolunaType.Label, color = SolunaColors.TextFaint)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = SolunaColors.Ink,
-                checkedTrackColor = Color.White,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.35f)
-            )
+        LiquidSwitch(checked)
+    }
+}
+
+/** Công tắc kính lỏng. Núm dạng viên thuốc, trong lúc trượt thì giãn ra và trong dần như giọt kính trên dock. */
+@Composable
+fun LiquidSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    val pos by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.74f, stiffness = 320f), label = "switch")
+    Canvas(modifier.size(54.dp, 28.dp)) {
+        val p = pos.coerceIn(0f, 1f)
+        val moving = (4f * p * (1f - p)).coerceIn(0f, 1f)
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(lerp(Color.White.copy(alpha = 0.16f), SolunaColors.Sol, p), cornerRadius = round)
+        val line = 0.85.dp.toPx()
+        val rim = Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.32f)),
+            Offset.Zero, Offset(size.width, size.height)
         )
+        drawRoundRect(rim, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), round, style = Stroke(line))
+        val w = 25.dp.toPx() + 7.dp.toPx() * moving
+        val h = 22.dp.toPx() + 4.5.dp.toPx() * moving
+        val pad = 3.dp.toPx()
+        val start = pad + 12.5.dp.toPx()
+        val cx = (start + (size.width - 2 * start) * pos).coerceIn(w / 2, size.width - w / 2)
+        val at = Offset(cx - w / 2, (size.height - h) / 2)
+        drawRoundRect(Color.Black.copy(alpha = 0.16f * (1f - moving)), at + Offset(0f, 1.dp.toPx()), Size(w, h), CornerRadius(h / 2))
+        drawRoundRect(Color.White.copy(alpha = 1f - 0.55f * moving), at, Size(w, h), CornerRadius(h / 2))
+        drawRoundRect(rim, at, Size(w, h), CornerRadius(h / 2), style = Stroke(line), alpha = moving)
     }
 }
 

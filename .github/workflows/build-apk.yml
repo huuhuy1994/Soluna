@@ -1,15 +1,24 @@
 name: Build Soluna APK
 
 on:
-  workflow_dispatch:
   push:
     branches: [ main ]
+    paths-ignore: [ '**.md' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Mỗi lần đổi mã trên main là một bản phát hành: ứng dụng trên máy tự thấy và tự cập nhật.
+concurrency:
+  group: phat-hanh-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      SOLUNA_KEYSTORE_BASE64: ${{ secrets.SOLUNA_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       # Tải mã lên bằng trang web GitHub thì tệp cũ không tự mất, và chúng làm hỏng bản dựng 2.0
@@ -33,40 +42,38 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: soluna-signing-key-v1
-      - name: Tạo khoá ký nếu chưa có
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10950 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-      - name: Lưu khoá ký cho lần sau
-        if: ${{ steps.signing.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: soluna-signing-key-v1
-      - name: Dùng khoá riêng nếu đã khai báo trong Secrets
-        if: ${{ env.SOLUNA_KEYSTORE_BASE64 != '' }}
+      # Secret KHOA_KY là bản giữ lâu dài của cùng khóa đó; bộ nhớ tạm của GitHub có thể bị xóa sau 7 ngày không dùng.
+      - name: Dùng khóa trong Secrets
         env:
-          STORE_PASSWORD: ${{ secrets.SOLUNA_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SOLUNA_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.SOLUNA_KEY_PASSWORD }}
+          KHOA_KY: ${{ secrets.KHOA_KY }}
         run: |
-          echo "$SOLUNA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/soluna.jks"
-          {
-            echo "SOLUNA_KEYSTORE_FILE=$RUNNER_TEMP/soluna.jks"
-            echo "SOLUNA_KEYSTORE_PASSWORD=$STORE_PASSWORD"
-            echo "SOLUNA_KEY_ALIAS=$KEY_ALIAS"
-            echo "SOLUNA_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+          python3 tools/khoa.py
+          if [ -f "$RUNNER_TEMP/khoa.env" ]; then
+            . "$RUNNER_TEMP/khoa.env"
+            {
+              echo "SOLUNA_KEYSTORE_FILE=$KHOA_TEP"
+              echo "SOLUNA_KEYSTORE_PASSWORD=$KHOA_MAT_KHAU"
+              echo "SOLUNA_KEY_ALIAS=$KHOA_TEN"
+              echo "SOLUNA_KEY_PASSWORD=$KHOA_MAT_KHAU"
+            } >> "$GITHUB_ENV"
+          elif [ -f ~/.android/debug.keystore ]; then
+            echo "::warning::Đang dùng khóa trong bộ nhớ tạm. Thêm secret KHOA_KY để không bao giờ mất khóa."
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "::error::Không còn khóa ký. Thêm secret KHOA_KY rồi chạy lại. Không tự sinh khóa mới, vì bản ký bằng khóa khác không cài đè lên máy được."
+            exit 1
+          fi
 
+      - name: Kiểm thử lịch Âm và xử lý thời tiết
+        run: gradle testReleaseUnitTest
       - name: Build APK
         run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: Soluna-APK
           path: app/build/outputs/apk/release/*.apk
-      - name: Kiểm thử lịch Âm và xử lý thời tiết
-        run: gradle testReleaseUnitTest
+
+      - name: Phát hành để ứng dụng tự cập nhật
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/phat-hanh.sh app/build/outputs/apk/release/app-release.apk Soluna f13cc8e5fb380df9ae737d35b40202382ff821f8e102aaee1c94d893e13aed91
