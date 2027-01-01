@@ -59,24 +59,24 @@ import com.soluna.weather.domain.WeatherAnalyzer
 import com.soluna.weather.domain.shownSolarEvents
 import com.soluna.weather.ui.SolunaUiState
 import com.soluna.weather.ui.components.ButtonTone
-import com.soluna.weather.ui.components.CardHeader
+import com.soluna.weather.ui.components.GlassRow
+import com.soluna.weather.ui.components.GroupLabel
+import com.soluna.weather.ui.components.Hairline
+import com.soluna.weather.ui.components.QuickStats
+import com.soluna.weather.ui.components.RowPadding
+import com.soluna.weather.ui.components.WeatherRows
+import androidx.compose.ui.unit.sp
 import com.soluna.weather.ui.components.CelestialHero
 import com.soluna.weather.ui.components.ChoiceChip
 import com.soluna.weather.ui.components.DailyForecastCard
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.GlassIconButton
 import com.soluna.weather.ui.components.HourlyForecastCard
-import com.soluna.weather.ui.components.MetricGrid
 import com.soluna.weather.ui.components.MoonDisc
-import com.soluna.weather.ui.components.PillShape
-import com.soluna.weather.ui.components.QuickOrbs
 import com.soluna.weather.ui.components.RainRadarCard
-import com.soluna.weather.ui.components.RowIcon
 import com.soluna.weather.ui.components.SolunaButton
 import com.soluna.weather.ui.components.SolunaTimePicker
 import com.soluna.weather.ui.components.bleed
-import com.soluna.weather.ui.components.insetGlass
-import com.soluna.weather.ui.components.liquidGlass
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SkyState
 import com.soluna.weather.ui.theme.SolunaColors
@@ -131,7 +131,7 @@ fun WeatherScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "header") {
-                    ScreenTop(state, now, onOpenLocations = { showLocations = true }, onRefresh = actions.onRefresh)
+                    ScreenTop(state, now, onOpenLocations = { showLocations = true }, onOpenRadar = actions.onOpenRadar, onRefresh = actions.onRefresh)
                 }
 
                 item(key = "hero") {
@@ -152,22 +152,28 @@ fun WeatherScreen(
                 if (weather == null) {
                     item(key = "empty") { EmptyWeather(state.isLoading, actions.onRefresh) }
                 } else {
-                    item(key = "orbs") {
+                    item(key = "stats") {
                         val rain = WeatherAnalyzer.nextHourlyItems(weather, 12, now).maxOfOrNull { it.rainProbability } ?: 0
-                        QuickOrbs(
+                        QuickStats(
                             listOf(
-                                Triple("Mưa", "$rain%", SolunaColors.Rain),
-                                Triple("Không khí", if (weather.airQuality.isAvailable()) weather.airQuality.aqiText() else "--", Color(WeatherAnalyzer.aqiLabelAndColor(weather.airQuality.usAqi).second)),
-                                Triple("UV", "${weather.uvIndex.roundToInt()}", SolunaColors.Sol),
-                                Triple("Ẩm", "${weather.humidity}%", SolunaColors.Solar)
-                            ), Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                "Mưa" to "$rain%",
+                                "Không khí" to if (weather.airQuality.isAvailable()) weather.airQuality.aqiText() else "--",
+                                "UV" to "${weather.uvIndex.roundToInt()}",
+                                "Ẩm" to "${weather.humidity}%"
+                            )
                         )
                     }
                     val hours = WeatherAnalyzer.nextHourlyItems(weather, 24, now)
                     if (hours.size >= 2) {
                         item(key = "hourly") { HourlyForecastCard(hours, settings.windUnitMs) }
                     }
-                    item(key = "brief") { BriefCard(weather, lunar) }
+                    item(key = "brief") {
+                        Text(
+                            listOfNotNull(WeatherAnalyzer.yesterdayDiffText(weather.currentTemp, weather.yesterdaySameHourTemp)?.plus("."), WeatherAnalyzer.buildSmartDailyBrief(weather, lunar)).joinToString(" "),
+                            style = SolunaType.Note, color = SolunaColors.TextSoft, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                        )
+                    }
                 }
 
                 if (!settings.hasGpsLocation() && !settings.isGpsPromptDismissed()) {
@@ -180,14 +186,14 @@ fun WeatherScreen(
                 }
 
                 if (weather != null) {
-                    if (settings.isCommuteEnabled()) {
-                        item(key = "commute") {
-                            CommuteCard(WeatherAnalyzer.buildCommuteAdvices(weather, settings, now)) { morning ->
-                                editingCommute = morning
-                            }
-                        }
-                    }
                     item(key = "daily") { DailyForecastCard(weather.daily7d, weather.currentTemp, settings.windUnitMs) }
+                    item(key = "rows") {
+                        WeatherRows(
+                            weather, settings.windUnitMs,
+                            if (settings.isCommuteEnabled()) WeatherAnalyzer.buildCommuteAdvices(weather, settings, now) else emptyList(),
+                            onEditCommute = { morning -> editingCommute = morning }
+                        )
+                    }
                     item(key = "radar") {
                         RainRadarCard(
                             weather.location.latitude, weather.location.longitude,
@@ -195,13 +201,17 @@ fun WeatherScreen(
                             onOpen = actions.onOpenRadar
                         )
                     }
-                    item(key = "metrics") { MetricGrid(weather, settings.windUnitMs) }
                     item(key = "lifestyle") {
                         LifestyleCard(WeatherAnalyzer.buildLifestyleIndices(weather, settings.windUnitMs))
                     }
                 }
-                item(key = "event") { NearestEventRow(settings, today, actions.onOpenLunarTab) }
-                item(key = "moon") { MoonCard(lunar, today, actions.onOpenLunarTab) }
+                item(key = "moon") {
+                    GlassCard(Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        NearestEventRow(settings, today, actions.onOpenLunarTab)
+                        Hairline()
+                        MoonRow(lunar, today, actions.onOpenLunarTab)
+                    }
+                }
                 item(key = "credits") {
                     Text(
                         "Dữ liệu thời tiết: Open-Meteo.com (CC BY 4.0)" +
@@ -219,7 +229,7 @@ fun WeatherScreen(
             exit = slideOutVertically { -it } + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            if (weather != null) CompactHeader(weather, sky) { showLocations = true }
+            if (weather != null) CompactHeader(weather, sky, onRefresh = actions.onRefresh, enabled = !state.isLoading) { showLocations = true }
         }
     }
 
@@ -259,7 +269,7 @@ private fun freshnessText(state: SolunaUiState, now: Instant): String {
 }
 
 @Composable
-private fun ScreenTop(state: SolunaUiState, now: Instant, onOpenLocations: () -> Unit, onRefresh: () -> Unit) {
+private fun ScreenTop(state: SolunaUiState, now: Instant, onOpenLocations: () -> Unit, onOpenRadar: () -> Unit, onRefresh: () -> Unit) {
     val location = state.settings.currentLocation()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(
@@ -293,6 +303,7 @@ private fun ScreenTop(state: SolunaUiState, now: Instant, onOpenLocations: () ->
                 )
             }
         }
+        if (state.weather != null) { GlassIconButton(SolunaIcons.Radar, "Radar mưa", onClick = onOpenRadar); Spacer(Modifier.width(6.dp)) }
         GlassIconButton(SolunaIcons.Refresh, "Làm mới", onClick = onRefresh, enabled = !state.isLoading)
     }
 }
@@ -320,34 +331,27 @@ private fun LocationChips(state: SolunaUiState, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun CompactHeader(weather: WeatherSnapshot, sky: SkyState, onClick: () -> Unit) {
-    Box(
+private fun CompactHeader(weather: WeatherSnapshot, sky: SkyState, onRefresh: () -> Unit, enabled: Boolean, onClick: () -> Unit) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(0f to sky.top, 0.7f to sky.top.copy(alpha = 0.9f), 1f to Color.Transparent))
+            .background(Brush.verticalGradient(0f to sky.top, 0.84f to sky.top.copy(alpha = 0.985f), 1f to Color.Transparent))
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .liquidGlass(PillShape)
-                .clickable(onClickLabel = "Đổi địa điểm", onClick = onClick)
-                .padding(horizontal = 16.dp),
+            Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "Đổi địa điểm", onClick = onClick),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painterResource(WeatherAnalyzer.weatherCodeToDrawable(weather.weatherCode, weather.isDay)),
-                contentDescription = null, modifier = Modifier.size(28.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                weather.location.name, style = SolunaType.BodyStrong, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-            )
-            Text("${weather.currentTemp.roundToInt()}°", style = SolunaType.Headline)
+            Text("${weather.currentTemp.roundToInt()}°", style = SolunaType.Number.copy(fontSize = 38.sp, lineHeight = 44.sp))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(weather.location.name, style = SolunaType.Row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(WeatherAnalyzer.weatherCodeToDescription(weather.weatherCode, weather.isDay), style = SolunaType.Note, color = SolunaColors.TextSoft)
+            }
         }
+        GlassIconButton(SolunaIcons.Refresh, "Làm mới", onClick = onRefresh, enabled = enabled)
     }
 }
 
@@ -360,16 +364,6 @@ private fun EmptyWeather(loading: Boolean, onRetry: () -> Unit) {
             style = SolunaType.Body, color = SolunaColors.TextSoft
         )
         if (!loading) SolunaButton("Thử lại", onRetry, icon = SolunaIcons.Refresh, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-private fun BriefCard(weather: WeatherSnapshot, lunar: LunarDate) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        WeatherAnalyzer.yesterdayDiffText(weather.currentTemp, weather.yesterdaySameHourTemp)?.let {
-            Text(it, style = SolunaType.Section)
-        }
-        Text(WeatherAnalyzer.buildSmartDailyBrief(weather, lunar), style = SolunaType.Body, color = SolunaColors.TextSoft)
     }
 }
 
@@ -412,51 +406,7 @@ private fun NearestEventRow(settings: SolunaSettings, today: LocalDate, onOpen: 
             }
         }
     }
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(), onClick = onOpen,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RowIcon(SolunaIcons.Celebration, tint = if (line.third) SolunaColors.Lunar else SolunaColors.Solar)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(line.first, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(line.second, style = SolunaType.Label, color = if (line.third) SolunaColors.Lunar else SolunaColors.Solar)
-            }
-            Icon(SolunaIcons.ChevronRight, contentDescription = null, tint = SolunaColors.TextFaint, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun CommuteCard(slots: List<CommuteAdvice>, onEdit: (Boolean) -> Unit) {
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        CardHeader("Giờ ra đường", icon = SolunaIcons.TwoWheeler)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            slots.forEachIndexed { index, slot ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .insetGlass()
-                        .clickable(onClickLabel = "Đổi giờ") { onEdit(index == 0) }
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        if (slot.isTomorrow) slot.slotLabel.replaceFirst(" ", " mai ") else slot.slotLabel,
-                        style = SolunaType.Label, color = SolunaColors.TextSoft
-                    )
-                    Text("${slot.temp.roundToInt()}°", style = SolunaType.Value)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (slot.isWarning) SolunaColors.Warn else SolunaColors.Good))
-                        Spacer(Modifier.width(6.dp))
-                        Text(slot.badge, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text("Mưa ${slot.rainProbability}%", style = SolunaType.Label, color = SolunaColors.TextSoft)
-                }
-            }
-        }
-    }
+    GlassRow(line.first, subtitle = line.second, icon = SolunaIcons.Celebration, tint = if (line.third) SolunaColors.Lunar else SolunaColors.Solar, onClick = onOpen)
 }
 
 private fun lifestyleIcon(kind: LifestyleKind): ImageVector = when (kind) {
@@ -467,47 +417,31 @@ private fun lifestyleIcon(kind: LifestyleKind): ImageVector = when (kind) {
 
 @Composable
 private fun LifestyleCard(items: List<LifestyleIndex>) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        CardHeader("Gợi ý hôm nay", icon = SolunaIcons.AutoAwesome)
-        items.forEach { item ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RowIcon(lifestyleIcon(item.kind), tint = if (item.isAlert) SolunaColors.Warn else Color.White)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${item.title}: ${item.level.lowercase()}", style = SolunaType.BodyStrong)
-                    Text(item.advice, style = SolunaType.Label, color = SolunaColors.TextSoft)
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel("Gợi ý hôm nay")
+        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            items.forEachIndexed { i, item ->
+                if (i > 0) Hairline()
+                GlassRow("${item.title}: ${item.level.lowercase()}", subtitle = item.advice, icon = lifestyleIcon(item.kind), tint = if (item.isAlert) SolunaColors.Warn else SolunaColors.Lunar)
             }
         }
     }
 }
 
 @Composable
-private fun MoonCard(lunar: LunarDate, today: LocalDate, onOpen: () -> Unit) {
+private fun MoonRow(lunar: LunarDate, today: LocalDate, onOpen: () -> Unit) {
     val next = remember(today) {
         (1..30).asSequence()
             .map { it to LunarCalendarEngine.convertSolarToLunar(today.plusDays(it.toLong())) }
             .firstOrNull { it.second.day == 1 || it.second.day == 15 }
     }
-    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MoonDisc(lunar, size = 64.dp)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(lunar.moonPhaseName, style = SolunaType.Section)
-                Text(
-                    "Ngày ${lunar.day} tháng ${lunar.monthName()}, năm ${lunar.canChiYear}",
-                    style = SolunaType.Label, color = SolunaColors.Lunar
-                )
-                next?.let { (days, date) ->
-                    val name = if (date.day == 15) "Rằm" else "Mùng 1"
-                    Text(
-                        if (days == 1) "$name là ngày mai" else "Còn $days ngày tới $name",
-                        style = SolunaType.Label, color = SolunaColors.TextSoft
-                    )
-                }
-            }
-            Text("${lunar.moonIlluminationPercent}%", style = SolunaType.Value)
-        }
-    }
+    val wait = next?.let { (days, date) ->
+        val name = if (date.day == 15) "Rằm" else "mùng 1"
+        if (days == 1) ", mai là $name" else ", còn $days ngày tới $name"
+    }.orEmpty()
+    GlassRow(
+        lunar.moonPhaseName, subtitle = "Ngày ${lunar.day} tháng ${lunar.monthName()}$wait",
+        leading = { MoonDisc(lunar, size = 40.dp) }, onClick = onOpen,
+        trailing = { Text("${lunar.moonIlluminationPercent}%", style = SolunaType.Number.copy(fontSize = 22.sp)) }
+    )
 }

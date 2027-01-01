@@ -1,6 +1,15 @@
 package com.soluna.weather.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,10 +58,10 @@ import com.soluna.weather.ui.theme.SolunaColors
 import com.soluna.weather.ui.theme.SolunaType
 import kotlin.math.roundToInt
 
-private val ColumnWidth = 58.dp
-private val CurveHeight = 72.dp
+private val ColumnWidth = 60.dp
+private val ColumnHeight = 124.dp
 
-/** Dự báo theo giờ: cuộn ngang để xem, chạm một giờ để đọc chi tiết ở đầu thẻ. */
+/** Dự báo theo giờ: cuộn ngang để xem, chạm một giờ thì giọt kính trượt tới và chi tiết hiện bên dưới. */
 @Composable
 fun HourlyForecastCard(
     hourly: List<HourlyForecast>,
@@ -63,142 +72,63 @@ fun HourlyForecastCard(
     var selected by remember(hourly.first().epochSeconds) { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current
     val active = hourly[selected.coerceIn(0, hourly.lastIndex)]
-    val low = remember(hourly) { hourly.minOf { it.temperature } }
-    val high = remember(hourly) { hourly.maxOf { it.temperature }.coerceAtLeast(low + 2.0) }
+    val at by animateDpAsState(ColumnWidth * selected, spring(dampingRatio = 0.72f, stiffness = 380f), label = "lens")
 
-    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 18.dp)) {
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            CardHeader("Theo giờ", icon = SolunaIcons.Schedule)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "${if (selected == 0) "Bây giờ" else active.hourLabel}: " +
-                    "${WeatherAnalyzer.weatherCodeToDescription(active.weatherCode, active.isDay).lowercase()}, " +
-                    "cảm nhận ${active.apparentTemperature.roundToInt()}°, " +
-                    "gió ${WeatherAnalyzer.formatWind(active.windSpeedKmh, windUnitMs)}, ẩm ${active.humidity}%",
-                style = SolunaType.Label,
-                color = SolunaColors.TextSoft
-            )
-        }
-
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
-            Box(modifier = Modifier.width(ColumnWidth * hourly.size)) {
-                // Đường nhiệt độ nằm dưới các cột, trải suốt chiều dài cuộn
-                Canvas(modifier = Modifier.width(ColumnWidth * hourly.size).height(212.dp)) {
-                    val colW = ColumnWidth.toPx()
-                    val top = 86.dp.toPx()
-                    val curveH = CurveHeight.toPx() - 24.dp.toPx()
-                    fun point(i: Int): Offset {
-                        val f = ((hourly[i].temperature - low) / (high - low)).toFloat()
-                        return Offset(colW * (i + 0.5f), top + 24.dp.toPx() + curveH * (1f - f))
-                    }
-
-                    drawRoundRect(
-                        Color.White.copy(alpha = 0.13f),
-                        topLeft = Offset(colW * selected + 3.dp.toPx(), 0f),
-                        size = Size(colW - 6.dp.toPx(), size.height),
-                        cornerRadius = CornerRadius(20.dp.toPx())
-                    )
-
-                    val line = Path()
-                    hourly.indices.forEach { i ->
-                        val p = point(i)
-                        if (i == 0) line.moveTo(p.x, p.y) else {
-                            val prev = point(i - 1)
-                            val mid = (prev.x + p.x) / 2f
-                            line.cubicTo(mid, prev.y, mid, p.y, p.x, p.y)
+    GlassCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Box(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 9.dp)) {
+            Box(Modifier.offset { IntOffset(at.roundToPx(), 0) }.padding(horizontal = 4.dp).size(ColumnWidth - 8.dp, ColumnHeight).liquidLens(RoundedCornerShape(26.dp)))
+            Row {
+                hourly.forEachIndexed { i, item ->
+                    HourColumn(item, isNow = i == 0, isNewDay = i > 0 && item.hourLabel == "00:00") {
+                        if (selected != i) {
+                            selected = i
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                    }
-                    drawPath(
-                        line,
-                        Brush.verticalGradient(
-                            listOf(SolunaColors.Sol, SolunaColors.Rain),
-                            startY = top + 24.dp.toPx(), endY = top + 24.dp.toPx() + curveH
-                        ),
-                        style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                    val at = point(selected.coerceIn(0, hourly.lastIndex))
-                    drawCircle(Color.White, 4.5.dp.toPx(), at)
-                }
-
-                Row {
-                    hourly.forEachIndexed { i, item ->
-                        HourColumn(
-                            item = item,
-                            isNow = i == 0,
-                            isNewDay = i > 0 && item.hourLabel == "00:00",
-                            offsetFraction = 1f - ((item.temperature - low) / (high - low)).toFloat(),
-                            onClick = {
-                                if (selected != i) {
-                                    selected = i
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                        )
                     }
                 }
             }
+        }
+        AnimatedVisibility(selected != 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Text(
+                text = "${active.hourLabel}: ${WeatherAnalyzer.weatherCodeToDescription(active.weatherCode, active.isDay).lowercase()}, " +
+                    "cảm nhận ${active.apparentTemperature.roundToInt()}°, mưa ${active.rainProbability}%, " +
+                    "gió ${WeatherAnalyzer.formatWind(active.windSpeedKmh, windUnitMs)}, ẩm ${active.humidity}%",
+                style = SolunaType.Note, color = SolunaColors.TextSoft,
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 6.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun HourColumn(
-    item: HourlyForecast,
-    isNow: Boolean,
-    isNewDay: Boolean,
-    offsetFraction: Float,
-    onClick: () -> Unit
-) {
+private fun HourColumn(item: HourlyForecast, isNow: Boolean, isNewDay: Boolean, onClick: () -> Unit) {
     val description = "${item.hourLabel}, ${item.temperature.roundToInt()} độ, " +
         "${WeatherAnalyzer.weatherCodeToDescription(item.weatherCode, item.isDay)}, mưa ${item.rainProbability}%"
     Column(
         modifier = Modifier
-            .width(ColumnWidth)
-            .height(212.dp)
+            .size(ColumnWidth, ColumnHeight)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .semantics { contentDescription = description },
-        horizontalAlignment = Alignment.CenterHorizontally
+            .semantics { contentDescription = description }
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(Modifier.height(12.dp))
         Text(
             text = when {
-                isNow -> "Bây giờ"
-                isNewDay -> "Ngày mai"
+                isNow -> "Giờ"
+                isNewDay -> "Mai"
                 else -> item.hourLabel.substringBefore(":").trimStart('0').ifEmpty { "0" } + "h"
             },
-            style = SolunaType.Caption,
-            color = if (isNow || isNewDay) Color.White else SolunaColors.TextSoft,
-            maxLines = 1,
-            textAlign = TextAlign.Center
+            style = SolunaType.Label, color = if (isNow || isNewDay) Color.White else SolunaColors.TextSoft, maxLines = 1
         )
-        Spacer(Modifier.height(8.dp))
-        Image(
-            painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay)),
-            contentDescription = null,
-            modifier = Modifier.size(32.dp)
-        )
-        // Con số đi theo đường nhiệt độ
-        Box(modifier = Modifier.height(CurveHeight + 16.dp)) {
-            Text(
-                "${item.temperature.roundToInt()}°",
-                style = SolunaType.BodyStrong,
-                modifier = Modifier.offset(x = 2.dp, y = 12.dp + (CurveHeight - 24.dp) * offsetFraction - 4.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                painter = painterResource(WeatherAnalyzer.weatherCodeToDrawable(item.weatherCode, item.isDay)),
+                contentDescription = null, modifier = Modifier.size(32.dp)
             )
+            // Chỉ ghi khả năng mưa khi đáng chú ý
+            if (item.rainProbability >= 20) Text("${item.rainProbability}%", style = SolunaType.Caption, color = SolunaColors.Rain)
         }
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Icon(
-                SolunaIcons.WaterDrop, contentDescription = null,
-                tint = SolunaColors.Rain.copy(alpha = if (item.rainProbability >= 30) 1f else 0.45f),
-                modifier = Modifier.size(11.dp)
-            )
-            Spacer(Modifier.width(2.dp))
-            Text(
-                "${item.rainProbability}%",
-                style = SolunaType.Caption,
-                color = if (item.rainProbability >= 30) SolunaColors.Rain else SolunaColors.TextFaint
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+        Text("${item.temperature.roundToInt()}°", style = SolunaType.Row)
     }
 }

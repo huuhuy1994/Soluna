@@ -1,5 +1,25 @@
 package com.soluna.weather.ui.screens
 
+import com.soluna.weather.ui.components.GlassField
+import com.soluna.weather.ui.components.GlassCard
+import com.soluna.weather.ui.components.GlassRow
+import com.soluna.weather.ui.components.Hairline
+import com.soluna.weather.ui.components.RowPadding
+import com.soluna.weather.ui.components.SheetActions
+import com.soluna.weather.ui.components.Wheel
+import com.soluna.weather.ui.components.WheelGroup
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -114,81 +134,76 @@ internal fun EventEditorSheet(
     val check = if (isLunar) checkLunarDate(lunarDay.toIntOrNull(), lunarMonth.toIntOrNull(), today)
     else checkSolarDate(solarDay.toIntOrNull(), solarMonth.toIntOrNull(), solarYear.toIntOrNull(), recurrence)
 
-    SolunaSheet(title = if (new != null) "Thêm sự kiện" else "Sửa sự kiện", onDismiss = onDismiss) {
-        if (new != null) {
-            SegmentedPicker(listOf(false to "Dương lịch", true to "Âm lịch"), isLunar, { isLunar = it })
+    fun save() {
+        if (isLunar) {
+            onSaveLunar(title, lunarDay.toInt(), lunarMonth.toInt(), remind, note)
+        } else {
+            onSaveSolar(
+                title, solarDay.toInt(), solarMonth.toIntOrNull()?.takeIf { it in 1..12 } ?: today.monthValue,
+                solarYear.toIntOrNull()?.takeIf { it in 1900..2100 } ?: today.year,
+                recurrence, allDay, hour, minute, remind, note
+            )
         }
+    }
 
-        OutlinedTextField(
-            value = title, onValueChange = { title = it },
-            label = { Text("Tên sự kiện") },
-            placeholder = { Text(if (isLunar) "Ví dụ: Giỗ ông nội" else "Ví dụ: Sinh nhật mẹ", style = SolunaType.Body, color = SolunaColors.TextFaint) },
-            singleLine = true, textStyle = SolunaType.Body, shape = InnerShape, colors = solunaTextFieldColors(),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth()
+    SolunaSheet(
+        title = if (new != null) "Thêm sự kiện" else "Sửa sự kiện", onDismiss = onDismiss,
+        actions = {
+            SheetActions(
+                if (title.isBlank()) "Đặt tên để lưu" else "Lưu sự kiện", ::save, onDismiss,
+                icon = if (title.isBlank()) null else SolunaIcons.Check, enabled = title.isNotBlank() && check.isValid,
+                extra = if (onDelete == null) null else ({
+                    Box(Modifier.size(52.dp).clip(CircleShape).clickable(onClick = onDelete), contentAlignment = Alignment.Center) {
+                        Icon(SolunaIcons.Delete, contentDescription = "Xoá sự kiện", tint = SolunaColors.Danger, modifier = Modifier.size(23.dp))
+                    }
+                })
+            )
+        }
+    ) {
+        GlassField(
+            title, { title = it }, if (isLunar) "Tên, ví dụ: Giỗ ông nội" else "Tên, ví dụ: Sinh nhật mẹ",
+            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)
         )
+        if (new != null) SegmentedPicker(listOf(false to "Dương lịch", true to "Âm lịch"), isLunar, { isLunar = it })
 
-        if (!isLunar) {
-            SegmentedPicker(listOf(YEARLY to "Hàng năm", MONTHLY to "Hàng tháng", ONCE to "Một lần"), recurrence, { recurrence = it })
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (isLunar) {
-                NumberField("Ngày Âm", lunarDay, 2, !check.isValid, Modifier.weight(1f)) { lunarDay = it }
-                NumberField("Tháng Âm", lunarMonth, 2, !check.isValid, Modifier.weight(1f)) { lunarMonth = it }
-            } else {
-                NumberField("Ngày", solarDay, 2, !check.isValid, Modifier.weight(1f)) { solarDay = it }
-                if (recurrence != MONTHLY) NumberField("Tháng", solarMonth, 2, !check.isValid, Modifier.weight(1f)) { solarMonth = it }
-                if (recurrence == ONCE) NumberField("Năm", solarYear, 4, !check.isValid, Modifier.weight(1.3f)) { solarYear = it }
+        if (isLunar) WheelGroup {
+            val d = lunarDay.toIntOrNull() ?: 1; val m = lunarMonth.toIntOrNull() ?: 1
+            Wheel(30, d - 1, "Ngày Âm", Modifier.weight(1f), { "%02d".format(it + 1) }) { lunarDay = "${it + 1}" }
+            Wheel(12, m - 1, "Tháng Âm", Modifier.weight(1.5f), { "Tháng ${it + 1}" }) { lunarMonth = "${it + 1}" }
+        } else {
+            val d = solarDay.toIntOrNull() ?: 1; val m = solarMonth.toIntOrNull() ?: 1; val y = solarYear.toIntOrNull() ?: today.year
+            val length = when (recurrence) { MONTHLY -> 31; ONCE -> YearMonth.of(y, m).lengthOfMonth(); else -> YearMonth.of(2024, m).lengthOfMonth() }
+            LaunchedEffect(length) { if (d > length) solarDay = "$length" }
+            WheelGroup {
+                Wheel(length, d.coerceAtMost(length) - 1, "Ngày", Modifier.weight(1f), { "%02d".format(it + 1) }) { solarDay = "${it + 1}" }
+                if (recurrence != MONTHLY) Wheel(12, m - 1, "Tháng", Modifier.weight(1.5f), { "Tháng ${it + 1}" }) { solarMonth = "${it + 1}" }
+                if (recurrence == ONCE) Wheel(201, y - 1900, "Năm", Modifier.weight(1.2f), { "${1900 + it}" }) { solarYear = "${1900 + it}" }
             }
         }
         Text(
-            check.message, style = SolunaType.Label,
+            check.message, style = SolunaType.Note, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             color = if (!check.isValid) SolunaColors.Danger else if (isLunar) SolunaColors.Lunar else SolunaColors.Solar
         )
+        if (!isLunar) SegmentedPicker(listOf(YEARLY to "Hằng năm", MONTHLY to "Hằng tháng", ONCE to "Một lần"), recurrence, { recurrence = it })
 
-        if (!isLunar) {
-            ToggleRow("Cả ngày", allDay, { allDay = it })
-            if (!allDay) ActionRow("Giờ bắt đầu", { pickingTime = true }, value = "%02d:%02d".format(hour, minute))
-        }
-
-        Text("Nhắc trước", style = SolunaType.Label, color = SolunaColors.TextSoft)
-        LazyRow(
-            modifier = Modifier.bleed(20.dp), contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items((0..7).toList()) { days ->
-                ChoiceChip(if (days == 0) "Đúng ngày" else "$days ngày", remind == days, { remind = days })
-            }
-        }
-
-        OutlinedTextField(
-            value = note, onValueChange = { note = it },
-            label = { Text("Ghi chú (không bắt buộc)") },
-            textStyle = SolunaType.Body, shape = InnerShape, colors = solunaTextFieldColors(), maxLines = 3,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        SolunaButton(
-            text = if (title.isBlank()) "Nhập tên sự kiện để lưu" else "Lưu sự kiện",
-            enabled = title.isNotBlank() && check.isValid,
-            onClick = {
-                if (isLunar) {
-                    onSaveLunar(title, lunarDay.toInt(), lunarMonth.toInt(), remind, note)
-                } else {
-                    onSaveSolar(
-                        title, solarDay.toInt(), solarMonth.toIntOrNull()?.takeIf { it in 1..12 } ?: today.monthValue,
-                        solarYear.toIntOrNull()?.takeIf { it in 1900..2100 } ?: today.year,
-                        recurrence, allDay, hour, minute, remind, note
-                    )
+        GlassCard(Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            if (!isLunar) {
+                ToggleRow("Cả ngày", allDay, { allDay = it }, icon = SolunaIcons.Calendar, modifier = Modifier.heightIn(min = 62.dp))
+                if (!allDay) {
+                    Hairline()
+                    GlassRow("Giờ bắt đầu", icon = SolunaIcons.Schedule, onClick = { pickingTime = true }, trailing = {
+                        Text("%02d:%02d".format(hour, minute), style = SolunaType.Row, color = SolunaColors.Lunar)
+                    })
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (onDelete != null) {
-            SolunaButton("Xoá sự kiện", onDelete, tone = ButtonTone.GLASS, icon = SolunaIcons.Delete, modifier = Modifier.fillMaxWidth())
+                Hairline()
+            }
+            GlassRow("Nhắc trước", subtitle = if (remind == 0) "Nhắc đúng ngày" else "Nhắc trước $remind ngày", icon = SolunaIcons.Bell, trailing = {
+                StepButton(SolunaIcons.Remove, "Bớt một ngày", remind > 0) { remind-- }
+                Text("$remind", style = SolunaType.Number.copy(fontSize = 22.sp), color = SolunaColors.Lunar, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
+                StepButton(SolunaIcons.Add, "Thêm một ngày", remind < 7) { remind++ }
+            })
         }
+        GlassField(note, { note = it }, "Ghi chú (không bắt buộc)", maxLines = 3, style = SolunaType.Body, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
     }
 
     if (pickingTime) {
@@ -201,16 +216,11 @@ internal fun EventEditorSheet(
 }
 
 @Composable
-private fun NumberField(label: String, value: String, maxLength: Int, isError: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onChange(it.filter(Char::isDigit).take(maxLength)) },
-        label = { Text(label, maxLines = 1) },
-        isError = isError,
-        singleLine = true, textStyle = SolunaType.Section, shape = InnerShape, colors = solunaTextFieldColors(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-        modifier = modifier
-    )
+private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 0.13f else 0.05f)).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, contentDescription = label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(20.dp)) }
 }
 
 /** Đổi ngày hai chiều. Bản cũ chỉ đổi được từ Dương sang Âm. */
@@ -234,7 +244,10 @@ internal fun DateConverterSheet(initial: LocalDate, onDismiss: () -> Unit, onOpe
         else if (y in 1900..2100) runCatching { LocalDate.of(y, m, d) }.getOrNull() else null
     }
 
-    SolunaSheet(title = "Đổi ngày", onDismiss = onDismiss) {
+    SolunaSheet(
+        title = "Đổi ngày", onDismiss = onDismiss,
+        actions = { SheetActions("Mở ngày này", { solar?.let(onOpenDate) }, onDismiss, icon = SolunaIcons.Calendar, enabled = solar != null) }
+    ) {
         SegmentedPicker(
             options = listOf(false to "Dương sang Âm", true to "Âm sang Dương"),
             selected = fromLunar,
@@ -251,35 +264,31 @@ internal fun DateConverterSheet(initial: LocalDate, onDismiss: () -> Unit, onOpe
                 }
             }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NumberField("Ngày", day, 2, solar == null, Modifier.weight(1f)) { day = it }
-            NumberField("Tháng", month, 2, solar == null, Modifier.weight(1f)) { month = it }
-            NumberField("Năm", year, 4, solar == null, Modifier.weight(1.3f)) { year = it }
+        val length = if (fromLunar || m !in 1..12) 30 else YearMonth.of(y.coerceIn(1900, 2100), m).lengthOfMonth()
+        LaunchedEffect(length) { if (d > length) day = "$length" }
+        WheelGroup {
+            Wheel(length, (d - 1).coerceIn(0, length - 1), "Ngày", Modifier.weight(1f), { "%02d".format(it + 1) }) { day = "${it + 1}" }
+            Wheel(12, (m - 1).coerceIn(0, 11), "Tháng", Modifier.weight(1.5f), { "Tháng ${it + 1}" }) { month = "${it + 1}" }
+            Wheel(201, (y - 1900).coerceIn(0, 200), "Năm", Modifier.weight(1.2f), { "${1900 + it}" }) { year = "${1900 + it}" }
         }
         if (hasLeapVariant) ToggleRow("Tháng $m nhuận", leap, { leap = it })
 
         if (solar != null) {
             val lunar = remember(solar) { LunarCalendarEngine.convertSolarToLunar(solar) }
-            Column(
-                modifier = Modifier.fillMaxWidth().clip(InnerShape).background(Color.White.copy(alpha = 0.09f)).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (fromLunar) {
-                    Text("${solar.dayOfMonth}/${solar.monthValue}/${solar.year}", style = SolunaType.Screen, color = SolunaColors.Solar)
-                    Text("${WeatherAnalyzer.longWeekday(solar.dayOfWeek.value)}, Dương lịch", style = SolunaType.Body)
-                } else {
-                    Text(
-                        "${lunar.day}/${lunar.month}/${lunar.year}" + if (lunar.isLeapMonth) " (nhuận)" else "",
-                        style = SolunaType.Screen, color = SolunaColors.Lunar
-                    )
-                    Text("Âm lịch, ngày ${lunar.canChiDay}", style = SolunaType.Body)
-                }
+            GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val center = Modifier.fillMaxWidth()
+                Text(if (fromLunar) "Dương lịch" else "Âm lịch", style = SolunaType.Label, color = SolunaColors.TextSoft, textAlign = TextAlign.Center, modifier = center)
                 Text(
-                    "Năm ${lunar.canChiYear}, tiết ${lunar.solarTerm}" + (lunar.holidayName?.let { ". $it" } ?: ""),
-                    style = SolunaType.Label, color = SolunaColors.TextSoft
+                    if (fromLunar) "${solar.dayOfMonth} tháng ${solar.monthValue}, ${solar.year}"
+                    else "${lunar.day} tháng ${lunar.monthName()}" + if (lunar.isLeapMonth) " nhuận" else "",
+                    style = SolunaType.Number, color = if (fromLunar) SolunaColors.Solar else SolunaColors.Lunar, textAlign = TextAlign.Center, modifier = center
+                )
+                Text(
+                    (if (fromLunar) WeatherAnalyzer.longWeekday(solar.dayOfWeek.value) + ", ngày ${lunar.canChiDay}" else "Năm ${lunar.canChiYear}, ngày ${lunar.canChiDay}") +
+                        (lunar.holidayName?.let { ", $it" } ?: ""),
+                    style = SolunaType.Note, textAlign = TextAlign.Center, modifier = center
                 )
             }
-            SolunaButton("Mở tờ lịch ngày này", { onOpenDate(solar) }, icon = SolunaIcons.Calendar, modifier = Modifier.fillMaxWidth())
         } else {
             Text(
                 if (fromLunar) "Ngày Âm lịch này không tồn tại. Tháng thiếu chỉ có 29 ngày." else "Ngày này không có trong Dương lịch.",

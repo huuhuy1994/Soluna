@@ -1,5 +1,7 @@
 package com.soluna.weather.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextOverflow
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +53,7 @@ import com.soluna.weather.ui.components.ActionRow
 import com.soluna.weather.ui.components.ChoiceChip
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.SegmentedPicker
+import com.soluna.weather.ui.components.fadeTop
 import com.soluna.weather.ui.components.SolunaButton
 import com.soluna.weather.ui.components.ToggleRow
 import com.soluna.weather.ui.components.WidgetPreview
@@ -70,6 +73,7 @@ private const val TAB_CONTENT = 2
 @Composable
 fun WidgetStudioScreen(
     state: SolunaUiState,
+    pinRequest: Int,
     onUpdateStyle: ((WidgetStyleConfig) -> WidgetStyleConfig) -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -85,24 +89,25 @@ fun WidgetStudioScreen(
         if (!accepted) onNotify("Launcher này không cho ghim từ app. Giữ màn hình chính, chọn Widget rồi tìm Soluna.")
     }
 
+    // Giọt nắng cạnh dock: ghim widget đang xem ra màn hình chính
+    var handledPin by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(pinRequest) { if (pinRequest != handledPin) { handledPin = pinRequest; pin() } }
+
     // Bản xem trước đứng yên phía trên, chỉ phần tuỳ chỉnh cuộn, để kéo thanh nào cũng thấy ngay kết quả
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Widget", style = SolunaType.Screen)
-                    Text(kind.summary, style = SolunaType.Label, color = SolunaColors.TextSoft, maxLines = 2, modifier = Modifier.padding(end = 10.dp))
-                }
-                SolunaButton("Ghim ra Home", ::pin, icon = SolunaIcons.Pin)
+            Column(Modifier.padding(start = 4.dp, top = 6.dp)) {
+                Text("Widget", style = SolunaType.Screen)
+                Text(kind.summary, style = SolunaType.Note, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PreviewStage(kind, state)
         }
 
         LazyRow(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.padding(top = 12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -110,8 +115,8 @@ fun WidgetStudioScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 132.dp),
+            modifier = Modifier.weight(1f).fadeTop(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {

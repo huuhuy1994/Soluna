@@ -72,22 +72,21 @@ fun DailyForecastCard(
     var expandedDate by rememberSaveable { mutableStateOf<String?>(null) }
     val (lo, hi) = WeatherAnalyzer.weekTemperatureRange(days)
 
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        CardHeader("${days.size} ngày tới", icon = SolunaIcons.Calendar, modifier = Modifier.padding(bottom = 6.dp))
-        days.forEachIndexed { index, day ->
-            DayRow(
-                day = day,
-                low = lo,
-                high = hi,
-                currentTemp = currentTemp.takeIf { index == 0 },
-                expanded = expandedDate == day.dateIso,
-                windUnitMs = windUnitMs,
-                onClick = { expandedDate = if (expandedDate == day.dateIso) null else day.dateIso }
-            )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel("${days.size} ngày tới")
+        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            days.forEachIndexed { index, day ->
+                if (index > 0) Hairline(start = 0.dp)
+                DayRow(
+                    day = day,
+                    low = lo,
+                    high = hi,
+                    currentTemp = currentTemp.takeIf { index == 0 },
+                    expanded = expandedDate == day.dateIso,
+                    windUnitMs = windUnitMs,
+                    onClick = { expandedDate = if (expandedDate == day.dateIso) null else day.dateIso }
+                )
+            }
         }
     }
 }
@@ -105,12 +104,10 @@ private fun DayRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (expanded) Modifier.insetGlass() else Modifier)
             .clickable(onClickLabel = if (expanded) "Thu gọn" else "Xem chi tiết", onClick = onClick)
-            .padding(horizontal = if (expanded) 10.dp else 0.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(day.dayLabel, style = SolunaType.BodyStrong, modifier = Modifier.width(70.dp), maxLines = 1)

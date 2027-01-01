@@ -12,6 +12,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.blur
+import com.soluna.weather.ui.components.GlassScene
+import com.soluna.weather.ui.components.LocalSky
+import com.soluna.weather.ui.components.SkyRibbonLayer
+import com.soluna.weather.ui.components.openSheets
+import com.soluna.weather.ui.icons.SolunaIcons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -27,6 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import com.soluna.weather.core.update.AutoUpdate
 import com.soluna.weather.ui.components.ConfirmDialog
 import com.soluna.weather.ui.components.liquidBackdrop
@@ -144,18 +154,6 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
     }
     LaunchedEffect(now) { viewModel.onMinuteTick() }
 
-    // Hỏi đúng một lần; lần sau bật trong Cài đặt, ô Tự cập nhật
-    var askUpdate by rememberSaveable { mutableStateOf(AutoUpdate.shouldAsk(context)) }
-    if (askUpdate) ConfirmDialog(
-        title = "Để Soluna tự lên bản mới",
-        message = "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó Soluna tự tải và tự cài khi bạn không dùng; sự kiện, widget và cài đặt giữ nguyên.",
-        confirmLabel = "Mở cài đặt",
-        onConfirm = { askUpdate = false; AutoUpdate.markAsked(context); AutoUpdate.openPermission(context) },
-        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) },
-        dismissLabel = "Để sau",
-        confirmColor = com.soluna.weather.ui.theme.SolunaColors.Good
-    )
-
     var showRadar by rememberSaveable { mutableStateOf(false) }
 
     // Nút Quay lại đưa về trang Thời tiết trước, rồi mới thoát
@@ -241,19 +239,42 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
     val skyBottom by animateColorAsState(target.bottom, tween(900), label = "skyBottom")
     val sky = target.copy(top = skyTop, middle = skyMiddle, bottom = skyBottom)
 
+    CompositionLocalProvider(LocalSky provides target) {
+
+    // Hỏi đúng một lần; lần sau bật trong Cài đặt, ô Tự cập nhật
+    var askUpdate by rememberSaveable { mutableStateOf(AutoUpdate.shouldAsk(context)) }
+    if (askUpdate) ConfirmDialog(
+        title = "Để Soluna tự lên bản mới",
+        message = "Chỉ cần làm một lần. Sự kiện, widget và cài đặt giữ nguyên.",
+        confirmLabel = "Mở cài đặt",
+        onConfirm = { askUpdate = false; AutoUpdate.markAsked(context); AutoUpdate.openPermission(context) },
+        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) },
+        steps = listOf("Chạm Mở cài đặt", "Bật “Cho phép từ nguồn này”"),
+        danger = false
+    )
+
+    // Yêu cầu từ giọt nắng cạnh dock; mỗi lần chạm tăng một số để trang nhận ra
+    var addRequest by rememberSaveable { mutableIntStateOf(0) }
+    var pinRequest by rememberSaveable { mutableIntStateOf(0) }
+
     val backdrop = rememberLiquidBackdrop()
-    Box(modifier = Modifier.fillMaxSize()) {
+    GlassScene(target)
+    val blur by animateDpAsState(if (openSheets > 0) 22.dp else 0.dp, tween(260), label = "blur")
+    Box(modifier = Modifier.fillMaxSize().then(if (blur > 0.dp) Modifier.blur(blur) else Modifier)) {
       Box(modifier = Modifier.fillMaxSize().liquidBackdrop(backdrop).background(Brush.verticalGradient(sky.colors))) {
+        SkyRibbonLayer()
         SkyCanvas(
             sky = target,
             windSpeedKmh = weather?.windSpeedKmh ?: 8.0,
-            enabled = state.settings.isLiveAtmosphereEnabled()
+            enabled = state.settings.isLiveAtmosphereEnabled() && openSheets == 0
         )
 
         // Giữ vị trí cuộn và trạng thái của từng tab khi chuyển qua lại
         val stateHolder = rememberSaveableStateHolder()
         AnimatedContent(
             targetState = activeTab,
+            // Giữ nội dung thành một ảnh: bầu trời động ở dưới không bắt mọi tấm kính phải vẽ lại từng khung
+            modifier = Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
             transitionSpec = {
                 val direction = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(tween(260)) { it / 8 * direction } + fadeIn(tween(220)))
@@ -284,6 +305,7 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
                     1 -> LunarCalendarScreen(
                         state = state,
                         now = now,
+                        addRequest = addRequest,
                         actions = CalendarActions(
                             onSyncGoogle = ::syncCalendar,
                             onToggleHolidays = { on -> viewModel.updateSettings { it.copy(showVietnameseSolarHolidays = on) } },
@@ -302,6 +324,7 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
 
                     2 -> WidgetStudioScreen(
                         state = state,
+                        pinRequest = pinRequest,
                         onUpdateStyle = viewModel::updateWidgetStyle,
                         onNotify = viewModel::notify
                     )
@@ -343,6 +366,9 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
             onSelect = { activeTab = it },
             sky = sky,
             backdrop = backdrop,
+            actionIcon = if (activeTab == 2) SolunaIcons.Pin else SolunaIcons.Add,
+            actionLabel = if (activeTab == 2) "Ghim widget ra màn hình chính" else "Thêm sự kiện",
+            onAction = { if (activeTab == 2) pinRequest++ else { activeTab = 1; addRequest++ } },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
         // Vẽ thẳng trong màn hình chính thay vì mở cửa sổ riêng: trên ColorOS cửa sổ riêng bị đẩy xuống và mất phần đáy
@@ -357,6 +383,7 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
                     placeName = weather.location.name,
                     latitude = weather.location.latitude,
                     longitude = weather.location.longitude,
+                    sky = target,
                     refreshKey = now.epochSecond / 600,
                     onClose = { showRadar = false }
                 )
@@ -367,5 +394,6 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
             onShown = viewModel::clearStatusMessage,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp)
         )
+    }
     }
 }

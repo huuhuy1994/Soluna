@@ -60,10 +60,15 @@ object SolunaType {
     )
 
     val Hero = style(104.0, 108.0, FontWeight.Light, -5.0)
-    val Screen = style(26.0, 32.0, FontWeight.SemiBold, -0.5)
-    val Headline = style(20.0, 26.0, FontWeight.SemiBold, -0.2)
+    val Screen = style(32.0, 38.0, FontWeight.Bold, -0.8)
+    val Headline = style(22.0, 28.0, FontWeight.SemiBold, -0.2)
     val Section = style(16.0, 22.0, FontWeight.SemiBold)
     val Value = style(24.0, 28.0, FontWeight.Medium, -0.4)
+    /** Số lớn nét mảnh trong thẻ kính. */
+    val Number = style(29.0, 34.0, FontWeight.Light, -1.0)
+    /** Tiêu đề và chú thích của một dòng trong tấm kính. */
+    val Row = style(16.0, 21.0, FontWeight.SemiBold, -0.1)
+    val Note = style(13.5, 18.0, FontWeight.Normal)
     val Body = style(14.5, 21.0, FontWeight.Normal)
     val BodyStrong = style(14.5, 21.0, FontWeight.SemiBold)
     val Label = style(12.5, 17.0, FontWeight.Medium)

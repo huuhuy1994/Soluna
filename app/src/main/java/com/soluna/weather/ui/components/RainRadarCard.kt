@@ -1,5 +1,13 @@
 package com.soluna.weather.ui.components
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import com.soluna.weather.ui.theme.SkyState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,74 +67,97 @@ fun RainRadarCard(
     onOpen: () -> Unit = {}
 ) {
     val state = rememberRadarState(latitude, longitude, CARD_ZOOM, refreshKey)
-    GlassCard(modifier = modifier.fillMaxWidth()) {
-        CardHeader("Radar mưa", icon = SolunaIcons.Radar) {
-            GlassIconButton(SolunaIcons.Fullscreen, "Xem toàn màn hình", onClick = onOpen, size = 36.dp)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel("Radar mưa")
+        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(22.dp))) {
+                RadarMap(state, Modifier.fillMaxSize().clickable(onClickLabel = "Mở toàn màn hình", onClick = onOpen))
+                RadarStatus(state, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
+                GlassIconButton(SolunaIcons.Fullscreen, "Xem toàn màn hình", onClick = onOpen, size = 42.dp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }
+            Column(Modifier.padding(start = 6.dp, end = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RadarControls(state)
+                if (!state.isCovered) NotCoveredNote()
+                RainLegend()
+            }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(20.dp))) {
-            RadarMap(state, Modifier.fillMaxSize().clickable(onClickLabel = "Mở toàn màn hình", onClick = onOpen))
-            RadarStatus(state, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
-            ZoomButtons(state, Modifier.align(Alignment.BottomEnd).padding(4.dp))
-        }
-        RadarControls(state)
-        if (!state.isCovered) NotCoveredNote()
-        RainLegend()
-        Text("Bản đồ: Natural Earth, GeoNames. Radar © RainViewer.", style = SolunaType.Caption, color = SolunaColors.TextFaint)
     }
 }
 
 /** Radar toàn màn hình: kéo để xem nơi khác, chụm hoặc chạm hai lần để phóng to. */
 @Composable
-fun RadarScreen(placeName: String, latitude: Double, longitude: Double, refreshKey: Any?, onClose: () -> Unit) {
+fun RadarScreen(placeName: String, latitude: Double, longitude: Double, sky: SkyState, refreshKey: Any?, onClose: () -> Unit) {
     val state = rememberRadarState(latitude, longitude, FULL_ZOOM, refreshKey)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SolunaColors.Ink)
+            .background(Brush.verticalGradient(sky.colors))
+            .drawBehind { SkyRibbons.draw(drawContext.canvas.nativeCanvas, size.width, size.height) }
             // Chạm vào khoảng trống không được lọt xuống trang nằm dưới
             .pointerInput(Unit) { detectTapGestures { } }
+            .statusBarsPadding().navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        RadarMap(state, Modifier.fillMaxSize(), interactive = true, showScale = false)
-        Box(
-            Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color(0xE6081126), Color.Transparent)))
-        )
+        Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIconButton(SolunaIcons.ChevronLeft, "Đóng", onClick = onClose)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("Radar mưa", style = SolunaType.Headline)
+                Text(placeName, style = SolunaType.Note, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            GlassIconButton(SolunaIcons.MyLocation, "Về nơi đang xem", onClick = state::goHome, enabled = state.isAway)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(30.dp)).border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))) {
+            RadarMap(state, Modifier.fillMaxSize(), interactive = true)
+            RadarStatus(state, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+            ZoomButtons(state, Modifier.align(Alignment.CenterEnd).padding(6.dp))
+        }
+        GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val last = state.timeline?.frames.orEmpty().lastIndex
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ảnh mưa lúc", style = SolunaType.Row)
+                    Text(frameAge(state), style = SolunaType.Note, color = SolunaColors.TextSoft)
+                }
+                Text(frameLabel(state), style = SolunaType.Number, color = SolunaColors.Lunar)
+            }
+            FrameSlider(state, last)
+            if (!state.isCovered) NotCoveredNote()
+            RainLegend()
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 8.dp),
+            Modifier.fillMaxWidth().height(66.dp).liquidGlass(PillShape, depth = 0.16f).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Radar mưa", style = SolunaType.Headline)
-                Text(placeName, style = SolunaType.Label, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            GlassIconButton(SolunaIcons.Close, "Đóng", onClick = onClose)
+            val last = state.timeline?.frames.orEmpty().lastIndex
+            BarIcon(SolunaIcons.ChevronLeft, "Ảnh trước", last > 0) { state.playing = false; state.frame = (state.frame - 1).coerceAtLeast(0) }
+            SolunaButton(
+                if (state.playing) "Dừng" else "Chạy diễn biến", { state.playing = !state.playing }, Modifier.weight(1f).height(54.dp),
+                icon = if (state.playing) SolunaIcons.Pause else SolunaIcons.Play, enabled = last > 0
+            )
+            BarIcon(SolunaIcons.ChevronRight, "Ảnh sau", last > 0) { state.playing = false; state.frame = (state.frame + 1).coerceAtMost(last.coerceAtLeast(0)) }
         }
-        RadarStatus(state, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 74.dp))
-
-        Column(
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            AnimatedVisibility(state.isAway, enter = fadeIn(), exit = fadeOut()) {
-                GlassIconButton(SolunaIcons.MyLocation, "Về nơi đang xem", onClick = state::goHome)
-            }
-            ZoomButtons(state)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xF2102040))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                RadarControls(state)
-                if (!state.isCovered) NotCoveredNote()
-                RainLegend()
-                Text("Bản đồ: Natural Earth, GeoNames. Radar © RainViewer.", style = SolunaType.Caption, color = SolunaColors.TextFaint)
-            }
-        }
+        Text("Bản đồ: Natural Earth, GeoNames. Radar © RainViewer.", style = SolunaType.Caption, color = SolunaColors.TextFaint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
+}
+
+@Composable
+private fun BarIcon(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(54.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(25.dp))
+    }
+}
+
+private fun frameLabel(state: RadarState): String = state.timeline?.frames.orEmpty().let { it.getOrNull(state.frame.coerceIn(0, it.lastIndex.coerceAtLeast(0))) }?.let {
+    val at = Instant.ofEpochSecond(it.epochSec).atZone(ZoneId.systemDefault())
+    "%02d:%02d".format(at.hour, at.minute)
+} ?: "--:--"
+
+private fun frameAge(state: RadarState): String {
+    val frames = state.timeline?.frames.orEmpty()
+    if (frames.isEmpty()) return "Đang chờ ảnh"
+    val behind = (frames.last().epochSec - frames[state.frame.coerceIn(0, frames.lastIndex)].epochSec) / 60
+    return if (behind <= 0) "Ảnh mới nhất" else "Trước ảnh mới nhất $behind phút"
 }
 
 @Composable
@@ -169,40 +200,38 @@ private fun ZoomButtons(state: RadarState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun RadarControls(state: RadarState) {
-    val frames = state.timeline?.frames.orEmpty()
-    val last = frames.lastIndex
-    val index = state.frame.coerceIn(0, last.coerceAtLeast(0))
-    val label = frames.getOrNull(index)?.let {
-        val at = Instant.ofEpochSecond(it.epochSec).atZone(ZoneId.systemDefault())
-        "%02d:%02d".format(at.hour, at.minute)
-    } ?: "--:--"
+    val last = state.timeline?.frames.orEmpty().lastIndex
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.White)
-                .clickable(enabled = last > 0) { state.playing = !state.playing },
+            modifier = Modifier.size(48.dp).solGlass(CircleShape).clickable(enabled = last > 0) { state.playing = !state.playing },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 if (state.playing) SolunaIcons.Pause else SolunaIcons.Play,
                 contentDescription = if (state.playing) "Dừng" else "Phát diễn biến mưa",
-                tint = SolunaColors.Ink, modifier = Modifier.size(24.dp)
+                tint = SolunaColors.Ink, modifier = Modifier.size(25.dp)
             )
         }
         Spacer(Modifier.width(12.dp))
-        LiquidSlider(
-            value = index.toFloat(),
-            onValueChange = {
-                state.playing = false
-                state.frame = it.roundToInt().coerceIn(0, last.coerceAtLeast(0))
-            },
-            enabled = last > 0,
-            valueRange = 0f..last.coerceAtLeast(1).toFloat(),
-            steps = (frames.size - 2).coerceAtLeast(0),
-            modifier = Modifier.weight(1f)
-        )
+        FrameSlider(state, last, Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        Text(label, style = SolunaType.BodyStrong)
+        Text(frameLabel(state), style = SolunaType.Row)
     }
+}
+
+@Composable
+private fun FrameSlider(state: RadarState, last: Int, modifier: Modifier = Modifier) {
+    LiquidSlider(
+        value = state.frame.coerceIn(0, last.coerceAtLeast(0)).toFloat(),
+        onValueChange = {
+            state.playing = false
+            state.frame = it.roundToInt().coerceIn(0, last.coerceAtLeast(0))
+        },
+        enabled = last > 0,
+        valueRange = 0f..last.coerceAtLeast(1).toFloat(),
+        steps = (last - 1).coerceAtLeast(0),
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -216,7 +245,7 @@ private fun NotCoveredNote() {
 @Composable
 fun solunaSliderColors() = SliderDefaults.colors(
     thumbColor = Color.White,
-    activeTrackColor = Color.White,
+    activeTrackColor = SolunaColors.Sol,
     inactiveTrackColor = Color.White.copy(alpha = 0.20f),
     activeTickColor = SolunaColors.Ink.copy(alpha = 0.35f),
     inactiveTickColor = Color.White.copy(alpha = 0.35f)

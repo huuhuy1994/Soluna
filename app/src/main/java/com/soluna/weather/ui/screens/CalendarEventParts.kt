@@ -1,5 +1,10 @@
 package com.soluna.weather.ui.screens
 
+import com.soluna.weather.ui.components.GlassRow
+import com.soluna.weather.ui.components.GroupLabel
+import com.soluna.weather.ui.components.Hairline
+import com.soluna.weather.ui.components.RowPadding
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,121 +53,94 @@ import com.soluna.weather.ui.theme.SolunaType
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-@Composable
-internal fun TetCountdownCard(today: LocalDate) {
-    val tet = remember(today) { LunarCalendarEngine.nextTet(today) }
-    val days = ChronoUnit.DAYS.between(today, tet).toInt()
-    val year = LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(tet).year)
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (days == 0) "Chúc mừng năm mới" else "Tết $year", style = SolunaType.Section)
-                Text("Mùng 1 là ngày ${tet.dayOfMonth}/${tet.monthValue}/${tet.year}", style = SolunaType.Label, color = SolunaColors.TextSoft)
-            }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("$days", style = SolunaType.Screen.copy(fontSize = SolunaType.Screen.fontSize * 1.5f, lineHeight = SolunaType.Screen.lineHeight * 1.4f), color = SolunaColors.Lunar)
-                Spacer(Modifier.width(6.dp))
-                Text("ngày nữa", style = SolunaType.Label, color = SolunaColors.TextSoft, modifier = Modifier.padding(bottom = 7.dp))
-            }
-        }
-    }
-}
+/** Một sự kiện sắp tới. [draft] trống nghĩa là lễ có sẵn, không sửa được. */
+private class UpcomingRow(val date: LocalDate?, val title: String, val note: String, val isLunar: Boolean, val draft: EventDraft?)
 
-private class UpcomingRow(
-    val days: Int?,
-    val title: String,
-    val note: String,
-    val isLunar: Boolean,
-    val draft: EventDraft
-)
-
+/** Sự kiện của người dùng, Tết và ngày lễ, xếp theo ngày gần nhất. */
 @Composable
-internal fun UpcomingEventsCard(
+internal fun UpcomingEvents(
     settings: SolunaSettings,
     today: LocalDate,
+    query: String,
     onEdit: (EventDraft) -> Unit,
-    onDelete: (EventDraft) -> Unit,
     onAdd: () -> Unit,
     onRemoveLabels: () -> Unit
 ) {
     val labels = remember(settings.solarEvents) { settings.safeSolarEvents().filter(EventTidy::isLunarDateLabel) }
-    // Gộp cả hai loại lịch và xếp theo ngày gần nhất, thay vì tách hai danh sách theo thứ tự thêm vào
-    val rows = remember(settings.lunarEvents, settings.solarEvents, today) {
+    val rows = remember(settings, today) {
         val lunar = settings.safeLunarEvents().map { ev ->
-            val next = LunarCalendarEngine.nextLunarOccurrence(today, ev)
-            UpcomingRow(
-                days = next?.let { ChronoUnit.DAYS.between(today, it).toInt() },
-                title = ev.title,
-                note = "${ev.lunarDay}/${ev.lunarMonth} Âm lịch" + (next?.let { ", nhằm ${it.dayOfMonth}/${it.monthValue}/${it.year}" } ?: ""),
-                isLunar = true, draft = EventDraft.EditLunar(ev)
-            )
+            UpcomingRow(LunarCalendarEngine.nextLunarOccurrence(today, ev), ev.title, "${ev.lunarDay}/${ev.lunarMonth} Âm lịch, hằng năm", true, EventDraft.EditLunar(ev))
         }
         val solar = settings.shownSolarEvents().map { ev ->
-            val next = LunarCalendarEngine.nextOccurrenceForSolarEvent(today, ev)
             UpcomingRow(
-                days = next?.let { ChronoUnit.DAYS.between(today, it).toInt() },
-                title = ev.title,
-                note = ev.dateShortLabel() + if (ev.isAllDay) "" else ", ${ev.timeLabel()}",
-                isLunar = false, draft = EventDraft.EditSolar(ev)
+                LunarCalendarEngine.nextOccurrenceForSolarEvent(today, ev), ev.title,
+                ev.dateShortLabel() + if (ev.isAllDay) "" else ", ${ev.timeLabel()}", false, EventDraft.EditSolar(ev)
             )
         }
-        (lunar + solar).sortedBy { it.days ?: Int.MAX_VALUE }
+        val tet = LunarCalendarEngine.nextTet(today)
+        // Người dùng đã có sẵn mồng 1 Tết trong danh sách Âm lịch thì không thêm một dòng trùng
+        val hasTet = settings.safeLunarEvents().any { it.lunarDay == 1 && it.lunarMonth == 1 }
+        val own = (if (hasTet) emptyList() else listOf(UpcomingRow(tet, "Tết Nguyên đán", "Mồng 1 tháng Giêng, ${LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(tet).year)}", true, null))) +
+            if (!settings.isSolarHolidaysShown()) emptyList() else LunarCalendarEngine.findUpcomingSolarHolidays(today, true, 365).take(8)
+                .filter { (preset, _) -> solar.none { it.title.equals(preset.title, ignoreCase = true) } }
+                .map { (preset, days) -> UpcomingRow(today.plusDays(days.toLong()), preset.title, "Ngày lễ", false, null) }
+        (lunar + solar + own).sortedBy { it.date?.toEpochDay() ?: Long.MAX_VALUE }
     }
+    val found = rows.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) || it.note.contains(query.trim(), ignoreCase = true) }
+    val soon = found.filter { it.date != null && ChronoUnit.DAYS.between(today, it.date) <= 45 }
+    val later = found.filter { it.date != null && ChronoUnit.DAYS.between(today, it.date) > 45 }
+    val past = found.filter { it.date == null }
 
-    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CardHeader("Sự kiện của bạn", icon = SolunaIcons.Event)
-        if (rows.isEmpty()) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (found.isEmpty()) Text(
+            "Không có sự kiện nào tên \"${query.trim()}\".", style = SolunaType.Body, color = SolunaColors.TextSoft, modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        EventGroup("Sắp tới", soon, today, onEdit)
+        EventGroup("Cả năm", later, today, onEdit)
+        EventGroup("Đã qua", past, today, onEdit)
+        if (query.isBlank() && rows.none { it.draft != null }) GlassCard(Modifier.fillMaxWidth(), contentPadding = RowPadding) {
+            GlassRow("Chưa có sự kiện của bạn", subtitle = "Thêm ngày giỗ, sinh nhật, ngày kỷ niệm để được nhắc", icon = SolunaIcons.Bell, onClick = onAdd)
+        }
+        if (labels.isNotEmpty() && query.isBlank()) GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Text(
-                "Thêm ngày giỗ, sinh nhật, ngày kỷ niệm. Soluna sẽ nhắc trước và hiện trên widget.",
-                style = SolunaType.Body, color = SolunaColors.TextSoft
+                "Đang ẩn ${labels.size} mục chỉ ghi ngày Âm, ví dụ \"${labels.first().title}\". Soluna đã tự hiện ngày Âm ở mọi nơi.",
+                style = SolunaType.Note, color = SolunaColors.TextSoft
+            )
+            Text(
+                "Xoá các mục này", style = SolunaType.BodyStrong, color = SolunaColors.Lunar,
+                modifier = Modifier.clickable(onClick = onRemoveLabels).padding(top = 12.dp, bottom = 2.dp)
             )
         }
-        rows.forEach { row ->
-            val tint = if (row.isLunar) SolunaColors.Lunar else SolunaColors.Solar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .insetGlass()
-                    .clickable(onClickLabel = "Sửa") { onEdit(row.draft) }
-                    .padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    when (row.days) {
-                        null -> Text("Đã qua", style = SolunaType.Caption, color = SolunaColors.TextFaint)
-                        0 -> Text("Hôm\nnay", style = SolunaType.Label, color = tint)
-                        else -> {
-                            Text("${row.days}", style = SolunaType.Headline, color = tint, maxLines = 1)
-                            Text("ngày", style = SolunaType.Caption, color = SolunaColors.TextSoft)
+    }
+}
+
+@Composable
+private fun EventGroup(name: String, rows: List<UpcomingRow>, today: LocalDate, onEdit: (EventDraft) -> Unit) {
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel(name)
+        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) Hairline(start = 60.dp)
+                val tint = if (row.isLunar) SolunaColors.Lunar else SolunaColors.Solar
+                GlassRow(
+                    row.title, subtitle = row.note, onClickLabel = "Sửa", onClick = row.draft?.let { d -> ({ onEdit(d) }) },
+                    leading = {
+                        Column(Modifier.width(46.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(row.date?.let { "%02d".format(it.dayOfMonth) } ?: "--", style = SolunaType.Number.copy(fontSize = 26.sp, lineHeight = 28.sp), color = tint)
+                            Text(row.date?.let { "Th ${it.monthValue}" } ?: "", style = SolunaType.Caption, color = SolunaColors.TextSoft)
                         }
+                    },
+                    trailing = {
+                        val days = row.date?.let { ChronoUnit.DAYS.between(today, it).toInt() }
+                        Text(
+                            when (days) { null -> "Đã qua"; 0 -> "Hôm nay"; 1 -> "Ngày mai"; else -> "$days ngày" },
+                            style = SolunaType.Note, color = if (days != null && days <= 1) tint else SolunaColors.TextSoft
+                        )
                     }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(row.title, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(row.note, style = SolunaType.Label, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { onDelete(row.draft) }) {
-                    Icon(SolunaIcons.Delete, contentDescription = "Xoá ${row.title}", tint = SolunaColors.TextFaint, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-        if (labels.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().insetGlass().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)
-            ) {
-                Text(
-                    "Đang ẩn ${labels.size} mục chỉ ghi ngày Âm, ví dụ \"${labels.first().title}\". Soluna đã tự hiện ngày Âm ở mọi nơi.",
-                    style = SolunaType.Label, color = SolunaColors.TextSoft
-                )
-                Text(
-                    "Xoá các mục này", style = SolunaType.BodyStrong, color = SolunaColors.Solar,
-                    modifier = Modifier.clickable(onClick = onRemoveLabels).padding(vertical = 10.dp)
                 )
             }
         }
-        SolunaButton("Thêm sự kiện", onAdd, tone = ButtonTone.GLASS, icon = SolunaIcons.Add, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -224,20 +202,11 @@ private fun SaveLink(text: String, color: Color, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun HolidaysCard(shown: Boolean, today: LocalDate, onToggle: (Boolean) -> Unit, onOpenAll: () -> Unit) {
-    val next = remember(today) { LunarCalendarEngine.findUpcomingSolarHolidays(today, true, 90).take(3) }
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        CardHeader("Ngày lễ Việt Nam", icon = SolunaIcons.Celebration)
-        ToggleRow("Hiện ngày lễ trên lịch", shown, onToggle)
-        if (shown) {
-            next.forEach { (preset, days) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(preset.title, style = SolunaType.Body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (days == 0) "Hôm nay" else "$days ngày nữa", style = SolunaType.Label, color = SolunaColors.TextSoft)
-                }
-            }
-        }
-        ActionRow("Chọn ngày lễ để được nhắc", onOpenAll)
+internal fun HolidaysCard(shown: Boolean, onToggle: (Boolean) -> Unit, onOpenAll: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        ToggleRow("Hiện ngày lễ trên lịch", shown, onToggle, icon = SolunaIcons.Celebration, modifier = Modifier.heightIn(min = 66.dp))
+        Hairline()
+        GlassRow("Nhắc ngày lễ", subtitle = "Chọn ngày muốn được nhắc trước 3 ngày", icon = SolunaIcons.Bell, onClick = onOpenAll)
     }
 }
 

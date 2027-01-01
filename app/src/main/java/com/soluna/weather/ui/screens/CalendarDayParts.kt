@@ -1,5 +1,19 @@
 package com.soluna.weather.ui.screens
 
+import com.soluna.weather.ui.components.ChoiceChip
+import com.soluna.weather.ui.components.GlassRow
+import com.soluna.weather.ui.components.Hairline
+import com.soluna.weather.ui.components.RowPadding
+import com.soluna.weather.data.model.LunarHour
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,28 +110,8 @@ internal fun BlocCalendarSheet(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { onChange(date.minusDays(1)) }) {
-                Icon(SolunaIcons.ChevronLeft, contentDescription = "Ngày trước")
-            }
-            if (date != today) {
-                Text(
-                    "Về hôm nay", style = SolunaType.BodyStrong,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { onChange(today) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp)
-                )
-            } else {
-                Text("Vuốt ngang để lật từng tờ", style = SolunaType.Label, color = SolunaColors.TextFaint)
-            }
-            IconButton(onClick = { onChange(date.plusDays(1)) }) {
-                Icon(SolunaIcons.ChevronRight, contentDescription = "Ngày sau")
-            }
+        if (date != today) Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+            ChoiceChip("Về hôm nay", selected = false, onClick = { onChange(today) }, icon = SolunaIcons.Today)
         }
     }
 }
@@ -234,13 +228,8 @@ private fun CanChiColumn(lunar: LunarDate, modifier: Modifier) {
 }
 
 @Composable
-internal fun LuckyHoursCard(date: LocalDate, now: Instant, isToday: Boolean) {
-    val lunar = remember(date) { LunarCalendarEngine.convertSolarToLunar(date) }
-    val hours = remember(date) { LunarCalendarEngine.hoursOfDay(lunar) }
-    val currentIndex = if (isToday) LunarCalendarEngine.hourIndex(now.atZone(ZoneId.systemDefault()).hour) else -1
-
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        CardHeader("Giờ Hoàng đạo", icon = SolunaIcons.Schedule)
+private fun LuckyHourGrid(hours: List<LunarHour>, currentIndex: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             hours.chunked(4).forEachIndexed { r, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,7 +263,7 @@ internal fun LuckyHoursCard(date: LocalDate, now: Instant, isToday: Boolean) {
             }
         }
         Text(
-            if (isToday) "Ô vàng là giờ tốt. Ô viền trắng là giờ hiện tại." else "Ô vàng là giờ tốt theo lịch cổ truyền.",
+            if (currentIndex >= 0) "Ô vàng là giờ tốt. Ô viền trắng là giờ hiện tại." else "Ô vàng là giờ tốt theo lịch cổ truyền.",
             style = SolunaType.Label, color = SolunaColors.TextFaint
         )
     }
@@ -282,17 +271,22 @@ internal fun LuckyHoursCard(date: LocalDate, now: Instant, isToday: Boolean) {
 
 private class DayEntry(val title: String, val note: String, val tint: Color, val draft: EventDraft?)
 
-/** Mọi thứ diễn ra trong ngày đang xem: lễ, ngày giỗ, sinh nhật và Lịch Google. */
+/** Mọi thứ của ngày đang xem trong một tấm kính: giờ tốt, lễ, ngày giỗ, sinh nhật và Lịch Google. */
 @Composable
-internal fun DayEventsCard(
+internal fun DayRows(
     date: LocalDate,
+    now: Instant,
+    isToday: Boolean,
     state: SolunaUiState,
     onEdit: (EventDraft) -> Unit,
     onAdd: () -> Unit
 ) {
     val settings = state.settings
+    val lunar = remember(date) { LunarCalendarEngine.convertSolarToLunar(date) }
+    val hours = remember(date) { LunarCalendarEngine.hoursOfDay(lunar) }
+    val currentIndex = if (isToday) LunarCalendarEngine.hourIndex(now.atZone(ZoneId.systemDefault()).hour) else -1
+    var showHours by rememberSaveable { mutableStateOf(false) }
     val entries = remember(date, settings, state.googleUpcomingEvents) {
-        val lunar = LunarCalendarEngine.convertSolarToLunar(date)
         buildList {
             settings.safeLunarEvents().filter { LunarCalendarEngine.matchesLunarEvent(lunar, it) }.forEach {
                 add(DayEntry(it.title, it.note.ifBlank { "${it.lunarDay}/${it.lunarMonth} Âm lịch" }, SolunaColors.Lunar, EventDraft.EditLunar(it)))
@@ -307,62 +301,42 @@ internal fun DayEventsCard(
             }
         }
     }
-    GlassCard(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CardHeader("Trong ngày", icon = SolunaIcons.Event) {
-            Text(
-                "Thêm", style = SolunaType.BodyStrong, color = SolunaColors.Solar,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onAdd).padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = RowPadding, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        GlassRow(
+            "Giờ Hoàng đạo", subtitle = hours.filter { it.isAuspicious }.joinToString(", ") { it.chi }, icon = SolunaIcons.Schedule,
+            expanded = showHours, onClick = { showHours = !showHours }
+        )
+        AnimatedVisibility(showHours, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Box(Modifier.padding(bottom = 14.dp)) { LuckyHourGrid(hours, currentIndex) }
+        }
+        Hairline()
+        if (entries.isEmpty()) GlassRow("Chưa có sự kiện", subtitle = "Thêm ngày giỗ, sinh nhật", icon = SolunaIcons.Bell, onClick = onAdd)
+        entries.forEachIndexed { i, entry ->
+            if (i > 0) Hairline()
+            GlassRow(
+                entry.title, subtitle = entry.note, icon = SolunaIcons.Event, tint = entry.tint,
+                onClickLabel = "Sửa", onClick = entry.draft?.let { d -> ({ onEdit(d) }) }
             )
-        }
-        if (entries.isEmpty()) {
-            Text("Chưa có sự kiện nào. Thêm ngày giỗ, sinh nhật hay lịch hẹn để được nhắc.", style = SolunaType.Body, color = SolunaColors.TextSoft)
-        }
-        entries.forEach { entry ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .insetGlass()
-                    .then(if (entry.draft != null) Modifier.clickable { onEdit(entry.draft) } else Modifier)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.width(4.dp).height(30.dp).clip(CircleShape).background(entry.tint))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(entry.title, style = SolunaType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(entry.note, style = SolunaType.Label, color = SolunaColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (entry.draft != null) {
-                    Icon(SolunaIcons.Edit, contentDescription = "Sửa", tint = SolunaColors.TextFaint, modifier = Modifier.size(18.dp))
-                }
-            }
         }
     }
 }
 
+/** Ngày đang chọn trên lưới tháng: số lớn màu nắng, lễ và ngày Âm. Chạm để mở tờ lịch. */
 @Composable
-internal fun DaySummaryCard(date: LocalDate, settings: SolunaSettings, onOpen: () -> Unit) {
+internal fun DayHeadline(date: LocalDate, settings: SolunaSettings, onOpen: () -> Unit) {
     val lunar = remember(date) { LunarCalendarEngine.convertSolarToLunar(date) }
     val holiday = lunar.holidayName
         ?: if (settings.isSolarHolidaysShown()) LunarCalendarEngine.getVietnameseSolarHoliday(date) else null
-    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "${WeatherAnalyzer.longWeekday(date.dayOfWeek.value)}, ${date.dayOfMonth}/${date.monthValue}/${date.year}",
-                    style = SolunaType.Section
-                )
-                Text(
-                    "Ngày ${lunar.day} tháng ${lunar.monthName()}, ${lunar.canChiDay}",
-                    style = SolunaType.Body, color = SolunaColors.Lunar
-                )
-                Text(
-                    holiday ?: (if (lunar.isAuspiciousDay) "Ngày Hoàng đạo" else "Ngày Hắc đạo") + ", tiết ${lunar.solarTerm}",
-                    style = SolunaType.Label, color = SolunaColors.TextSoft
-                )
-            }
-            MoonDisc(lunar, size = 46.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Mở tờ lịch", onClick = onOpen).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("${date.dayOfMonth}", style = SolunaType.Number.copy(fontSize = 46.sp, lineHeight = 52.sp), color = SolunaColors.Lunar)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(WeatherAnalyzer.longWeekday(date.dayOfWeek.value) + (holiday?.let { ", $it" } ?: ""), style = SolunaType.Row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${lunar.day} tháng ${lunar.monthName()}, ngày ${lunar.canChiDay}", style = SolunaType.Note, color = SolunaColors.TextSoft)
         }
+        MoonDisc(lunar, size = 38.dp)
     }
 }
