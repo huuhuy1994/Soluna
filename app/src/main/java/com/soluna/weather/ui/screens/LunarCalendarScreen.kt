@@ -1,5 +1,6 @@
 package com.soluna.weather.ui.screens
 
+import androidx.compose.foundation.layout.padding
 import com.soluna.weather.ui.components.GlassField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
