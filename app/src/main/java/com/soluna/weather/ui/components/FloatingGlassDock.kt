@@ -132,7 +132,7 @@ fun FloatingGlassDock(
                     ResourcesCompat.getFont(context, R.font.be_vietnam_pro_medium)?.let { labelTypeface = it }
                     setTabs(labels.mapIndexed { i, label -> LiquidDockView.Tab(label, icons[i]) }, selectedIndex)
                     onTick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                    onSelect = { select.value(it) }
+                    this.onSelect = { select.value(it) }
                 }
             },
             update = { dock ->
