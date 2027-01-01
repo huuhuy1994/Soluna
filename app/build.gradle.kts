@@ -12,8 +12,10 @@ android {
         applicationId = "com.soluna.weather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1.0"
+        // Mỗi lượt dựng trên GitHub có số riêng và luôn lớn dần, để bản mới cài đè được lên bản cũ.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 3000 + run
+        versionName = "3.0.$run"
 
         vectorDrawables {
             useSupportLibrary = true
