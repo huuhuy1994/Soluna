@@ -78,7 +78,9 @@ internal fun UpcomingEvents(
             )
         }
         val tet = LunarCalendarEngine.nextTet(today)
-        val own = listOf(UpcomingRow(tet, "Tết Nguyên đán", "Mồng 1 tháng Giêng, ${LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(tet).year)}", true, null)) +
+        // Người dùng đã có sẵn mồng 1 Tết trong danh sách Âm lịch thì không thêm một dòng trùng
+        val hasTet = settings.safeLunarEvents().any { it.lunarDay == 1 && it.lunarMonth == 1 }
+        val own = (if (hasTet) emptyList() else listOf(UpcomingRow(tet, "Tết Nguyên đán", "Mồng 1 tháng Giêng, ${LunarCalendarEngine.canChiOfYear(LunarCalendarEngine.convertSolarToLunar(tet).year)}", true, null))) +
             if (!settings.isSolarHolidaysShown()) emptyList() else LunarCalendarEngine.findUpcomingSolarHolidays(today, true, 365).take(8)
                 .filter { (preset, _) -> solar.none { it.title.equals(preset.title, ignoreCase = true) } }
                 .map { (preset, days) -> UpcomingRow(today.plusDays(days.toLong()), preset.title, "Ngày lễ", false, null) }

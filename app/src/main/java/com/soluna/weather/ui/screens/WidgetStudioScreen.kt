@@ -53,6 +53,7 @@ import com.soluna.weather.ui.components.ActionRow
 import com.soluna.weather.ui.components.ChoiceChip
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.SegmentedPicker
+import com.soluna.weather.ui.components.fadeTop
 import com.soluna.weather.ui.components.SolunaButton
 import com.soluna.weather.ui.components.ToggleRow
 import com.soluna.weather.ui.components.WidgetPreview
@@ -106,7 +107,7 @@ fun WidgetStudioScreen(
         }
 
         LazyRow(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.padding(top = 12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -114,8 +115,8 @@ fun WidgetStudioScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 132.dp),
+            modifier = Modifier.weight(1f).fadeTop(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {

@@ -36,6 +36,7 @@ import com.soluna.weather.ui.components.FirstDay
 import com.soluna.weather.ui.components.LastDay
 import com.soluna.weather.ui.components.GlassIconButton
 import com.soluna.weather.ui.components.SegmentedPicker
+import com.soluna.weather.ui.components.fadeTop
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SolunaType
 import java.time.Instant
@@ -115,7 +116,7 @@ fun LunarCalendarScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        modifier = Modifier.fillMaxSize().statusBarsPadding().fadeTop(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

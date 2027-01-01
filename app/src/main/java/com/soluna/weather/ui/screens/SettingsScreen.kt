@@ -54,6 +54,7 @@ import com.soluna.weather.ui.components.ConfirmDialog
 import com.soluna.weather.ui.components.GlassCard
 import com.soluna.weather.ui.components.InnerShape
 import com.soluna.weather.ui.components.SegmentedPicker
+import com.soluna.weather.ui.components.fadeTop
 import com.soluna.weather.ui.components.SolunaButton
 import com.soluna.weather.ui.components.SolunaSheet
 import com.soluna.weather.ui.components.SolunaTimePicker
@@ -103,7 +104,7 @@ fun SettingsScreen(state: SolunaUiState, resumeKey: Int, actions: SettingsAction
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        modifier = Modifier.fillMaxSize().statusBarsPadding().fadeTop(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

@@ -335,7 +335,7 @@ private fun CompactHeader(weather: WeatherSnapshot, sky: SkyState, onRefresh: ()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(0f to sky.top, 0.72f to sky.top.copy(alpha = 0.92f), 1f to Color.Transparent))
+            .background(Brush.verticalGradient(0f to sky.top, 0.84f to sky.top.copy(alpha = 0.985f), 1f to Color.Transparent))
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically

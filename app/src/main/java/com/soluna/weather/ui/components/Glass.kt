@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -127,6 +128,17 @@ fun CardHeader(
 fun Modifier.insetGlass(shape: Shape = InnerShape, active: Boolean = false): Modifier = this
     .clip(shape)
     .background(Color.White.copy(alpha = if (active) 0.20f else 0.08f))
+
+/** Mờ dần ở mép trên, để nội dung đang cuộn không bị cắt ngang dưới thanh trạng thái. */
+fun Modifier.fadeTop(depth: Dp = 12.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = depth.toPx()),
+            size = Size(size.width, depth.toPx()), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+        )
+    }
 
 /** Cho hàng cuộn ngang tràn ra sát mép màn hình dù danh sách cha có lề hai bên. */
 fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints ->

@@ -14,7 +14,7 @@ try:
     shot("0_hoi"); dong(); crash("mở"); time.sleep(2); idle_frames(PKG,"thời tiết"); shot("1_thoitiet"); scroll(900); shot("2_cuon",1.5); scroll(900); shot("2b_cuon",1.5)
     tap("Giờ ra đường",wait=1.5,need=False); shot("2c_mo"); scroll(-3000); scroll(-3000); time.sleep(1)
     tap("Radar mưa",True,wait=6); shot("3_radar"); crash("radar"); dong()
-    tap("Đổi địa điểm",True,need=False,wait=2) or tap("Hà Nội",wait=2,need=False); shot("4_diadiem"); crash("địa điểm"); dong()
+    tap("Đổi địa điểm",True,need=False,wait=5) or tap("Hà Nội",wait=5,need=False); shot("4_diadiem"); crash("địa điểm"); dong()
     L=["Thời tiết","Lịch","Widget","Cài đặt"]
     tap("Lịch",True,wait=2.5); shot("5_lich"); crash("lịch"); tap("Giờ Hoàng đạo",wait=1.5); shot("5b_gio"); tap("Giờ Hoàng đạo",wait=1)
     tap("Đổi ngày Dương và Âm",True,wait=2); shot("5c_doi"); crash("đổi ngày"); dong()
@@ -31,7 +31,7 @@ try:
     for k,t in enumerate(["Tự cập nhật","Nhắc nhở","Hiển thị"]):
         tap(t,wait=1.5); shot(f"b_o{k}"); tap(t,wait=1.2)
     crash("cài đặt")
-    tap("Nhắc nhở",wait=1.5); tap("Giờ nhắc",wait=2,need=False); shot("c_chongio"); crash("chọn giờ"); dong()
+    tap("Nhắc nhở",wait=1.5); tap("Giờ nhắc",wait=5,need=False); shot("c_chongio"); crash("chọn giờ"); dong()
     tap("Thời tiết",True,wait=2); dock_demo(L,"dock")
     sh("am force-stop "+PKG); sh("settings put system font_scale 1.3"); sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(8); shot("z_chu_lon"); crash("chữ lớn")
 except Exception: bad(traceback.format_exc())
