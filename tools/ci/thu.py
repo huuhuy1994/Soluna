@@ -1,5 +1,5 @@
 from drv import *
-PKG="com.soluna.weather"
+PKG="com.soluna.weather.thu"
 try:
     say(adb("install","-r","-g","/tmp/out/app.apk",timeout=300))
     for p in "ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS".split(): sh(f"pm grant {PKG} android.permission.{p}")

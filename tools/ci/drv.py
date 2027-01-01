@@ -75,7 +75,12 @@ def dock_demo(labels, prefix, crop=(0.80, 1.0)):
     n = [n for n in nodes() if n.get("content-desc", "") == labels[-1] and n.get("clickable") == "true"]
     if not n or n[-1].get("selected") != "true": bad("kéo tới mục cuối nhưng không được chọn")
     else: say("ĐẠT: kéo dock chọn đúng mục cuối")
-sh("settings put global hide_error_dialogs 1"); sh("settings put secure anr_show_background 0")
+adb("root"); time.sleep(2); adb("wait-for-device"); adb("logcat", "-G", "16M"); sh("settings put secure anr_show_background 0")
 def finish():
+    a = sh("ls /data/anr").split()
+    for f in a[:6]:
+        t = sh(f"cat /data/anr/{f}"); m = re.search(r"Cmd line: (\S+)", t); say("ANR", f, m and m.group(1))
+        if not (m and re.match(r"com\.(example|linguaflow|soluna|huuhuy)", m.group(1))): continue
+        i = t.find('"main" prio'); say(t[:400]); say(t[i:i+2600])
     say("PROBLEMS:", problems or "không có")
     open(f"{OUT}/logcat.txt", "w").write(adb("logcat", "-d")[-300000:])
