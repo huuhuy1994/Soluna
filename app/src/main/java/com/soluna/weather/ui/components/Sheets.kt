@@ -60,7 +60,9 @@ fun ConfirmDialog(
     message: String,
     confirmLabel: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    dismissLabel: String = "Giữ lại",
+    confirmColor: Color = SolunaColors.Danger
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -70,10 +72,10 @@ fun ConfirmDialog(
         title = { Text(title, style = SolunaType.Headline) },
         text = { Text(message, style = SolunaType.Body) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(confirmLabel, style = SolunaType.BodyStrong, color = SolunaColors.Danger) }
+            TextButton(onClick = onConfirm) { Text(confirmLabel, style = SolunaType.BodyStrong, color = confirmColor) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Giữ lại", style = SolunaType.BodyStrong, color = Color.White) }
+            TextButton(onClick = onDismiss) { Text(dismissLabel, style = SolunaType.BodyStrong, color = Color.White) }
         }
     )
 }

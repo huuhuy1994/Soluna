@@ -151,7 +151,9 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
         message = "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó Soluna tự tải và tự cài khi bạn không dùng; sự kiện, widget và cài đặt giữ nguyên.",
         confirmLabel = "Mở cài đặt",
         onConfirm = { askUpdate = false; AutoUpdate.markAsked(context); AutoUpdate.openPermission(context) },
-        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) }
+        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) },
+        dismissLabel = "Để sau",
+        confirmColor = com.soluna.weather.ui.theme.SolunaColors.Good
     )
 
     var showRadar by rememberSaveable { mutableStateOf(false) }
