@@ -1,14 +1,17 @@
 from drv import *
 PKG="com.soluna.weather.thu"
+def ensure():
+    if PKG not in sh("dumpsys activity activities | grep -m1 topResumed"): say("mở lại"); sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(6)
 def dong():
-    if not tap("Đóng",True,need=False,wait=1.5): sh("input keyevent 4"); time.sleep(1.2)
+    if not tap("Đóng",True,need=False,wait=2): sh("input keyevent 4"); time.sleep(2)
+    ensure()
 try:
     quiet()
     say(adb("install","-r","-g","/tmp/out/app.apk",timeout=300))
     for p in "ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS".split(): sh(f"pm grant {PKG} android.permission.{p}")
     adb("emu","geo","fix","105.75","20.97")
-    sh("logcat -b crash -c"); sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(14)
-    shot("0_hoi"); dong(); crash("mở"); shot("1_thoitiet"); scroll(900); shot("2_cuon",1.5); scroll(900); shot("2b_cuon",1.5)
+    sh("logcat -b crash -c"); sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(16)
+    shot("0_hoi"); dong(); crash("mở"); time.sleep(2); idle_frames(PKG,"thời tiết"); shot("1_thoitiet"); scroll(900); shot("2_cuon",1.5); scroll(900); shot("2b_cuon",1.5)
     tap("Giờ ra đường",wait=1.5,need=False); shot("2c_mo"); scroll(-3000); scroll(-3000); time.sleep(1)
     tap("Radar mưa",True,wait=6); shot("3_radar"); crash("radar"); dong()
     tap("Đổi địa điểm",True,need=False,wait=2) or tap("Hà Nội",wait=2,need=False); shot("4_diadiem"); crash("địa điểm"); dong()
