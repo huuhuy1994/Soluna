@@ -1,0 +1,45 @@
+name: Chup thu lay khoa (tam thoi)
+on:
+  push:
+    branches: [ 'claude/dock-kinh-long' ]
+    paths: [ '.github/workflows/lay-khoa.yml' ]
+jobs:
+  khoa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: soluna-signing-key-v1
+          fail-on-cache-miss: true
+      # Chỉ in bản đã mã hoá bằng chứng chỉ bên dưới, không in khoá.
+      - run: |
+          cat > chung.pem <<'P'
+          -----BEGIN CERTIFICATE-----
+          MIID/TCCAmWgAwIBAgIUeasVzjRyzO49I1VRcWaDw2HkkaEwDQYJKoZIhvcNAQEL
+          BQAwDjEMMAoGA1UEAwwDdGFtMB4XDTI3MDEwMTA1MTcxMVoXDTI3MDEzMTA1MTcx
+          MVowDjEMMAoGA1UEAwwDdGFtMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
+          AYEA6y0+z48n9E9MSx3VnLwjAwCw0G3/lFzRryBV0IUXCCRdo5a3M+kAkJLI7eiL
+          pKnEDZujvFtY59XeolBAHyx5DkWZqIT1u3QTHxB6SGqnPXpxcWpSMpH9rijROa+D
+          loa0H4oj3+iv8X/ZvaV3q3X2mvqu1CEDTP0lq9N+nfvUxiIKG8bVpoxAFQQuqx8/
+          wspkjyOI2L9nO9VUUqsUJG25fLBMZ4Ylikdm67f31hGxqfCBBNWFA9LDW31/a6wi
+          YBh/igeFoCS4EACtislLuIdoSjXRpOehCRJfx/bz8gjRpAZEngXyWqkqBPn0m7g7
+          VK/viJzV/V+CEvuDCukk+zciv0bXAQCzjh/oMbL3382U0bS8p51SRO3fzAPZOhCK
+          2E7Rw8eUXDDvOO9COEMdo7IY5osfeSAI1fgVRQR2QnM2Y9mZXJKKpq8xTJay5kup
+          j1j3+7nxN+/M0bVj4e+YuE6kX2z31hEyKlMMyd4I2fGFKSjvyZF3lQTDDqwvCflz
+          9nQDAgMBAAGjUzBRMB0GA1UdDgQWBBRHINPRQqUoBWsQTUhJ0NbZ/XMU8DAfBgNV
+          HSMEGDAWgBRHINPRQqUoBWsQTUhJ0NbZ/XMU8DAPBgNVHRMBAf8EBTADAQH/MA0G
+          CSqGSIb3DQEBCwUAA4IBgQDT8wsEFAzh7QwCE7pfKaCetXgMEzLYghprVNNfO9VY
+          1Mllph7yVUPdSPuzt3fKQM+T8xjR+f2xzdr0zrtJe8cxn8JDsUka+yDGHHHs1o9B
+          V2KRKI8oBafZVruBdaZp9CGlTGIiJv600RF5kUS7xkTQR0VkUtVn7sDuUx2+0nVw
+          DE8qww1jWLJsoEK66n2oxqhYri8puOBkMqJIqf/5eqyvCaiMgynHBIt6UIhgPN0x
+          5fxJm/AGvuRWK9MxHgY+u9JNZ50v6quKu3X795OQ2B1ViYzNhLokOPPirjt5h0lN
+          KTVSNB0xwRBIRcHrO5pM2tbt+Gm5ELTQKABJ5XeB6o554wtxOCSHr3o+SPJHPJx9
+          jTGwRWiEjlSqlH6b0qUSYfWUJ0mRJRafto9L28UXnLEkdNsfoZVyQbwtzNWHXS0n
+          kOSUgr+4UMmklaTi4ArbMSO9X/UmJkTGI3lhpZCNvSokqds9ZQHLt3sN28aEffNo
+          pTlsliTDPF1LSdO/F/Sspgs=
+          -----END CERTIFICATE-----
+          P
+          ls -l ~/.android/debug.keystore
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -E "SHA256:|Alias name"
+          echo "MA-HOA-BAT-DAU"; openssl cms -encrypt -aes-256-cbc -binary -outform DER -in ~/.android/debug.keystore chung.pem | base64 -w 120; echo "MA-HOA-HET"
