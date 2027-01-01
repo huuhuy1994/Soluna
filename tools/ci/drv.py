@@ -28,8 +28,14 @@ def nodes():
     for _ in range(4):
         sh("uiautomator dump /sdcard/u.xml")
         x = subprocess.run(["adb", "exec-out", "cat", "/sdcard/u.xml"], capture_output=True, timeout=60).stdout.decode("utf8", "replace")
-        try: return list(ET.fromstring(x[x.index("<?xml"):]).iter("node"))
-        except Exception: time.sleep(1)
+        try: ns = list(ET.fromstring(x[x.index("<?xml"):]).iter("node"))
+        except Exception: time.sleep(1); continue
+        if any("t responding" in n.get("text", "") for n in ns):
+            t = next(n.get("text") for n in ns if "t responding" in n.get("text", "")); say("hộp lỗi hệ thống:", t)
+            c = next((n for n in ns if n.get("text") in ("Close app", "Wait")), None)
+            if c is not None: x0, y0 = center(c); sh(f"input tap {x0} {y0}"); time.sleep(1.5)
+            continue
+        return ns
     return []
 def box(n): return list(map(int, re.findall(r"-?\d+", n.get("bounds"))))
 def center(n): a = box(n); return (a[0]+a[2])//2, (a[1]+a[3])//2
@@ -69,6 +75,7 @@ def dock_demo(labels, prefix, crop=(0.80, 1.0)):
     n = [n for n in nodes() if n.get("content-desc", "") == labels[-1] and n.get("clickable") == "true"]
     if not n or n[-1].get("selected") != "true": bad("kéo tới mục cuối nhưng không được chọn")
     else: say("ĐẠT: kéo dock chọn đúng mục cuối")
+sh("settings put global hide_error_dialogs 1"); sh("settings put secure anr_show_background 0")
 def finish():
     say("PROBLEMS:", problems or "không có")
     open(f"{OUT}/logcat.txt", "w").write(adb("logcat", "-d")[-300000:])
