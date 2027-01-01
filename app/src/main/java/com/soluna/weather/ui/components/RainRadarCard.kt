@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -190,7 +189,7 @@ private fun RadarControls(state: RadarState) {
             )
         }
         Spacer(Modifier.width(12.dp))
-        Slider(
+        LiquidSlider(
             value = index.toFloat(),
             onValueChange = {
                 state.playing = false
@@ -199,7 +198,6 @@ private fun RadarControls(state: RadarState) {
             enabled = last > 0,
             valueRange = 0f..last.coerceAtLeast(1).toFloat(),
             steps = (frames.size - 2).coerceAtLeast(0),
-            colors = solunaSliderColors(),
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(12.dp))

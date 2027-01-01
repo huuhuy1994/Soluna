@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +56,7 @@ import com.soluna.weather.ui.components.SolunaSheet
 import com.soluna.weather.ui.components.SolunaTimePicker
 import com.soluna.weather.ui.components.ToggleRow
 import com.soluna.weather.ui.components.insetGlass
-import com.soluna.weather.ui.components.solunaSliderColors
+import com.soluna.weather.ui.components.LiquidSlider
 import com.soluna.weather.ui.components.solunaTextFieldColors
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SolunaColors
@@ -297,14 +296,13 @@ private fun ThresholdSlider(
             Text(label, style = SolunaType.Body, modifier = Modifier.weight(1f))
             Text("$value$unit", style = SolunaType.BodyStrong)
         }
-        Slider(
+        LiquidSlider(
             value = value.toFloat().coerceIn(range),
             onValueChange = { raw ->
                 val snapped = (raw / step).roundToInt() * step
                 if (snapped != value) onChange(snapped)
             },
-            valueRange = range,
-            colors = solunaSliderColors()
+            valueRange = range
         )
     }
 }

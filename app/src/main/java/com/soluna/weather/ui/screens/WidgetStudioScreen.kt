@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,7 +54,7 @@ import com.soluna.weather.ui.components.SegmentedPicker
 import com.soluna.weather.ui.components.SolunaButton
 import com.soluna.weather.ui.components.ToggleRow
 import com.soluna.weather.ui.components.WidgetPreview
-import com.soluna.weather.ui.components.solunaSliderColors
+import com.soluna.weather.ui.components.LiquidSlider
 import com.soluna.weather.ui.icons.SolunaIcons
 import com.soluna.weather.ui.theme.SolunaColors
 import com.soluna.weather.ui.theme.SolunaType
@@ -335,7 +334,7 @@ private fun StudioSlider(
             Text(label, style = SolunaType.Body, modifier = Modifier.weight(1f))
             Text(valueText, style = SolunaType.BodyStrong)
         }
-        Slider(
+        LiquidSlider(
             value = if (dragging) local else value,
             onValueChange = {
                 dragging = true
@@ -343,8 +342,7 @@ private fun StudioSlider(
                 onChange(it)
             },
             onValueChangeFinished = { dragging = false },
-            valueRange = range,
-            colors = solunaSliderColors()
+            valueRange = range
         )
     }
 }
