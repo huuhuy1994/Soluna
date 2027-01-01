@@ -27,6 +27,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
+import com.soluna.weather.core.update.AutoUpdate
+import com.soluna.weather.ui.components.ConfirmDialog
 import com.soluna.weather.ui.components.liquidBackdrop
 import com.soluna.weather.ui.components.rememberLiquidBackdrop
 import androidx.compose.foundation.layout.Box
@@ -141,6 +143,16 @@ private fun SolunaRoot(viewModel: SolunaViewModel, tabRequest: Pair<Int, Int>?, 
         }
     }
     LaunchedEffect(now) { viewModel.onMinuteTick() }
+
+    // Hỏi đúng một lần; lần sau bật trong Cài đặt, ô Tự cập nhật
+    var askUpdate by rememberSaveable { mutableStateOf(AutoUpdate.shouldAsk(context)) }
+    if (askUpdate) ConfirmDialog(
+        title = "Để Soluna tự lên bản mới",
+        message = "Bật “Cho phép cài ứng dụng từ nguồn này” một lần. Từ đó Soluna tự tải và tự cài khi bạn không dùng; sự kiện, widget và cài đặt giữ nguyên.",
+        confirmLabel = "Mở cài đặt",
+        onConfirm = { askUpdate = false; AutoUpdate.markAsked(context); AutoUpdate.openPermission(context) },
+        onDismiss = { askUpdate = false; AutoUpdate.markAsked(context) }
+    )
 
     var showRadar by rememberSaveable { mutableStateOf(false) }
 

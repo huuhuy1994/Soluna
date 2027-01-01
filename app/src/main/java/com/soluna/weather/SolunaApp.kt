@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.soluna.weather.core.update.AutoUpdate
 import com.soluna.weather.data.repository.WeatherRepository
 import com.soluna.weather.widget.WidgetRenderer
 import com.soluna.weather.worker.NotificationHelper
@@ -20,7 +21,7 @@ class SolunaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.soluna.weather.core.update.AutoUpdate.start(this)
+        AutoUpdate.start(this)
         NotificationHelper.createChannels(this)
         val settings = WeatherRepository(this).getSettings()
         WeatherSyncWorker.schedulePeriodic(this, settings.refreshIntervalMinutes)

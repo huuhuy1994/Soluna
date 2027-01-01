@@ -5,7 +5,7 @@ try:
     for p in "ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS".split(): sh(f"pm grant {PKG} android.permission.{p}")
     adb("emu","geo","fix","105.75","20.97")
     sh("logcat -b crash -c"); sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(14)
-    crash("mở"); shot("1_thoitiet"); scroll(900); shot("2_cuon",.4)
+    shot("0_hoi"); tap("Huỷ",need=False); tap("Để sau",need=False); tap("Hủy",need=False); crash("mở"); shot("1_thoitiet"); scroll(900); shot("2_cuon",.4)
     L=["Thời tiết","Lịch","Widget","Cài đặt"]
     tap("Lịch",True,wait=2.5); shot("3_lich"); crash("lịch")
     tap("Widget",True,wait=2.5); shot("4_widget"); scroll(1000); shot("5_widget2"); crash("widget")
