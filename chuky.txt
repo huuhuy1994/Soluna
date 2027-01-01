@@ -1,0 +1,3 @@
+V2 Signer: certificate SHA-256 digest: 5dcac4d80fe04c92de874625b1a357d77af1c2af38a54003f0cda4efc31561fc
+package: name='com.soluna.weather.thu' versionCode='3014' versionName='3.0.14' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+application-label:'Soluna thử'
